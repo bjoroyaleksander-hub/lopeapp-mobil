@@ -22,6 +22,7 @@ button { font:inherit; font-weight:600; border:1px solid #cfcfcb; background:var
 button.hoved { background:var(--hoved); border-color:var(--hoved); color:#fff; }
 button.fare { color:var(--fare); }
 button.ikon { border:none; background:none; padding:6px 10px; font-size:22px; line-height:1; }
+input[type=date] { -webkit-appearance:none; appearance:none; display:block; min-width:0; max-width:100%; text-align:left; min-height:44px; }
 input, textarea { font:inherit; width:100%; padding:10px 12px; border:1px solid var(--linje); border-radius:10px; background:#fff; color:var(--tekst); }
 label { display:block; font-size:13px; color:var(--dempet); margin:12px 0 4px; }
 .kort { background:var(--kort); border-radius:14px; padding:14px 16px; margin-bottom:12px; box-shadow:0 1px 2px rgba(0,0,0,.05); }
@@ -146,7 +147,17 @@ function soneFraTempo(tempo) {
   return "egen";
 }
 function tolkTekst(tekst) {
-  const deler = tekst.split(/[,+\n;]+/).map((d) => d.trim().toLowerCase()).filter(Boolean);
+  // Tilgivende: tåler mellomrom («15 min»), «×», store bokstaver, «minutter», «sek», «pause 90 s» osv.
+  const norm = tekst.toLowerCase().normalize("NFKC")
+    .replace(/[×✕*]/g, "x").replace(/[–—]/g, "-").replace(/\b(og|så|deretter|then)\b/g, ",")
+    .replace(/(\d)\s*(minutter|minutt|min\.?|m\b(?=\s*(?:rolig|langtur|mp|hm|terskel|t|10k|5k|fart|fri|bakke|@|$|,)))/g, (_, d, e) => d + (e.startsWith("m") && e.length === 1 ? "m" : "min"))
+    .replace(/(\d)\s*(sekunder|sekund|sek\.?|s)\b/g, "$1s")
+    .replace(/(\d)\s*(kilometer|km|k)\b/g, "$1k")
+    .replace(/(\d)\s*(meter)\b/g, "$1m")
+    .replace(/(\d)\s*x\s*(\d)/g, "$1x$2")
+    .replace(/\bp(?:ause)?\s*(\d)/g, "p$1")
+    .replace(/(\d)[.,](\d{2})\s*(?:\/km|min\/km)?/g, (m, a, b) => `${a}:${b}`);
+  const deler = norm.split(/[,+\n;]+/).map((d) => d.trim()).filter(Boolean);
   const steg = [];
   const mengde = (t) => {
     let m;
@@ -190,7 +201,7 @@ function tolkTekst(tekst) {
 function stegTilTekst(steg) {
   const mg = (s) => s.distanse_m ? (s.distanse_m >= 1000 ? `${(s.distanse_m/1000).toString().replace(".",",")}k` : `${s.distanse_m}m`)
     : s.tid_s ? (s.tid_s % 60 === 0 ? `${s.tid_s/60}min` : `${s.tid_s}s`) : "10min";
-  const sn = (s) => { const z = soneFraTempo(s.tempo); return z === "egen" ? `@${s.tempo[1]}` : z === "fri" ? (s.type === "drag" ? "fri" : "rolig") : ({ maraton:"mp", halvmaraton:"hm", "10km":"10k", "5km":"5k", hurtighet:"fart" }[z] || z); };
+  const sn = (s) => { const z = soneFraTempo(s.tempo); return z === "egen" ? `@${tempoTekst((sekFra(s.tempo[0]) + sekFra(s.tempo[1])) / 2)}` : z === "fri" ? (s.type === "drag" ? "fri" : "rolig") : ({ maraton:"mp", halvmaraton:"hm", "10km":"10k", "5km":"5k", hurtighet:"fart" }[z] || z); };
   return (steg || []).map((s) => {
     if (s.gjenta) {
       const d = s.steg.find((x) => x.type !== "pause") || s.steg[0];
