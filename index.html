@@ -126,7 +126,8 @@ svg.graf { width:100%; display:block; touch-action:pan-y; }
 /* Øktbygger */
 .chips { display:flex; flex-wrap:wrap; gap:6px; margin:4px 0; }
 .chip { padding:7px 12px; font-size:14px; border-radius:18px; background:var(--bg); border-color:transparent; }
-.chip.lenke { background:none; color:var(--hoved); }
+.chip.hoved-chip { background:var(--hoved); color:#fff; }
+.forstod { display:flex; flex-wrap:wrap; gap:4px; align-items:center; margin:6px 0; min-height:20px; }
 .bygger .del { background:var(--bg); border-left:5px solid var(--z2); border-radius:12px; padding:8px 10px; margin-bottom:8px; display:flex; flex-direction:column; gap:6px; }
 .bygger .del .rad { flex-wrap:wrap; gap:6px; }
 .bygger select { width:auto; padding:8px 8px; }
@@ -816,6 +817,137 @@ function tegnTrender() {
   v.replaceChildren(...deler);
 }
 
+// ---------- Fritekst: «hard terskeløkt 50 min på mølle torsdag» → økt (regelbasert, ingen AI) ----------
+const UKEDAGORD = { mandag:0, man:0, tirsdag:1, tir:1, onsdag:2, ons:2, torsdag:3, tor:3, fredag:4, fre:4, lørdag:5, lør:5, lordag:5, søndag:6, søn:6, sondag:6 };
+function tolkFritt(rå, iDag = new Date()) {
+  const forstod = [];
+  let t = " " + rå.toLowerCase().normalize("NFKC").replace(/[×✕*]/g, "x").replace(/[–—]/g, "-").replace(/\s+/g, " ") + " ";
+  // Dato
+  let dato = null;
+  const idag0 = fraIso(iso(iDag));
+  let m;
+  if (/\bi ?morgen\b/.test(t)) { dato = leggTil(idag0, 1); t = t.replace(/\bi ?morgen\b/, " "); }
+  else if (/\bi ?dag\b/.test(t)) { dato = idag0; t = t.replace(/\bi ?dag\b/, " "); }
+  else if ((m = t.match(/\b(?:på |til |neste |nå på )?(mandag|tirsdag|onsdag|torsdag|fredag|lørdag|lordag|søndag|sondag)\b/))) {
+    const maal = UKEDAGORD[m[1]], naa = (idag0.getDay() + 6) % 7;
+    let n = (maal - naa + 7) % 7; if (n === 0) n = 7; if (/neste/.test(m[0]) && n < 7 && maal <= naa) n += 0;
+    dato = leggTil(idag0, n); t = t.replace(m[0], " ");
+  } else if ((m = t.match(/\b(\d{1,2})[./](\d{1,2})(?:[./](\d{2,4}))?\b(?!\s*(?:min|km|k|m|s))/)) && Number(m[2]) <= 12 && !/:/.test(m[0])) {
+    let aar = m[3] ? Number(m[3].length === 2 ? "20" + m[3] : m[3]) : idag0.getFullYear();
+    let d = new Date(aar, Number(m[2]) - 1, Number(m[1])); if (!m[3] && d < idag0) d = new Date(aar + 1, Number(m[2]) - 1, Number(m[1]));
+    dato = d; t = t.replace(m[0], " ");
+  }
+  if (dato) forstod.push(datoTekst(iso(dato)));
+  // Mølle
+  const molle = /\b(mølle|molle|tredemølle|treadmill|zwift|inne)\b/.test(t);
+  t = t.replace(/\b(på |på )?(mølla|mølle|molle|tredemølle|treadmill|zwift|inne)\b/g, " ");
+  // Eget tempo: «@3:40», «i 3:40», «3:40-fart», «3.40/km»
+  let egetTempo = null;
+  if ((m = t.match(/(?:@|\bi |\bpå )?\b(\d)[:.,](\d{2})\s*(?:\/km|min\/km|-?fart|tempo)?/))) {
+    const s = Number(m[1]) * 60 + Number(m[2]);
+    if (s >= 150 && s <= 480) { egetTempo = [tempoTekst(s + 3), tempoTekst(s - 3)]; t = t.replace(m[0], " "); forstod.push(`${tempoTekst(s)}/km`); }
+  }
+  // Sone
+  const SONEORD = [[/\b(5 ?k|5 ?km)(-?fart)?\b/, "5km"], [/\b(10 ?k|10 ?km)(-?fart)?\b/, "10km"], [/\b(halvmaraton|hm)(-?fart)?\b/, "halvmaraton"], [/\b(maraton|mp)(-?fart)?\b/, "maraton"],
+    [/\b(terskel\w*|tempoløp|tempo|lt)\b/, "terskel"], [/\b(sprint\w*|fart\b|hurtighet|raske|kort)\b/, "hurtighet"], [/\b(bakke\w*|motbakke\w*)\b/, "bakke"], [/\b(fartslek)\b/, "fartslek"],
+    [/\b(progressiv\w*)\b/, "progressiv"], [/\b(langtur|lang tur|langkjøring)\b/, "langtur"], [/\b(rolig|lett|restitusjon\w*|easy|jogg)\b/, "rolig"]];
+  let sone = null;
+  for (const [re, z] of SONEORD) if (re.test(t)) { sone = z; t = t.replace(re, " "); break; }
+  const stigning = /\b(stigning\w*|strides)\b/.test(t);
+  t = t.replace(/\b(stigning\w*|strides)\b/g, " ");
+  // Intervaller: «10x400», «5 x 6 min», «6x1 km», «4x1000m»
+  let rep = null;
+  if ((m = t.match(/\b(\d{1,2}) ?x ?(\d+(?:[.,]\d+)?) ?(min(?:utter)?|m(?:eter)?|km|k|s(?:ek)?)?\b/))) {
+    const n = Number(m[1]); let v = Number(m[2].replace(",", ".")); let e = m[3] || (v >= 100 ? "m" : v <= 20 ? "min" : "s");
+    e = e.startsWith("min") ? "min" : e === "k" || e === "km" ? "km" : e.startsWith("s") ? "s" : "m";
+    rep = { n, v, e }; t = t.replace(m[0], " ");
+  }
+  // Pause
+  let pause = null;
+  if ((m = t.match(/\b(?:p|pause|hvile|med)\s*(\d+(?:[.,]\d+)?)\s*(min(?:utter)?|s(?:ek(?:under)?)?|m)?\b(?:\s*(?:pause|hvile|jogg))?/)) && (/p|pause|hvile/.test(m[0]))) {
+    const v = Number(m[1].replace(",", ".")); const e = m[2] ? (m[2].startsWith("min") ? "min" : m[2] === "m" ? "m" : "s") : v <= 5 ? "min" : "s";
+    pause = { v, e }; t = t.replace(m[0], " ");
+  } else if ((m = t.match(/\b(\d+(?:[.,]\d+)?)\s*(min(?:utter)?|s(?:ek(?:under)?)?)\s*(?:pause|hvile|jogg)\b/))) {
+    pause = { v: Number(m[1].replace(",", ".")), e: m[2].startsWith("min") ? "min" : "s" }; t = t.replace(m[0], " ");
+  }
+  // Total mengde: «50 min», «1t30», «1 t 30 min», «1,5 time», «90 minutter», «12 km»
+  let totalMin = null, totalKm = null;
+  if ((m = t.match(/\b(\d+)\s*(?:t|time|timer|h)\s*(?:og\s*)?(\d{1,2})?\s*(?:min\w*)?\b/))) { totalMin = Number(m[1]) * 60 + Number(m[2] || 0); t = t.replace(m[0], " "); }
+  else if ((m = t.match(/\b(\d+[.,]\d+)\s*(?:t|time|timer|h)\b/))) { totalMin = Math.round(Number(m[1].replace(",", ".")) * 60); t = t.replace(m[0], " "); }
+  else if ((m = t.match(/\b(\d+)\s*(?:min\w*|m)\b/)) && Number(m[1]) >= 5) { totalMin = Number(m[1]); t = t.replace(m[0], " "); }
+  else if ((m = t.match(/\b(\d+(?:[.,]\d+)?)\s*(?:km|k|kilometer)\b/))) { totalKm = Number(m[1].replace(",", ".")); t = t.replace(m[0], " "); }
+  const hard = /\b(hard|tung|krevende|tøff)\b/.test(t), kort = /\b(kort|lett)\b/.test(t);
+
+  // Bygg økta
+  const R = (min) => ({ type:"del", mengde: Math.max(1, Math.round(min)), enhet:"min", sone:"rolig", tempo:"" });
+  const del = (v, e, z) => ({ type:"del", mengde: v, enhet: e, sone: z, tempo: z === "egen" && egetTempo ? tempoTekst((sekFra(egetTempo[0]) + sekFra(egetTempo[1])) / 2) : "" });
+  const drag = (n, v, e, z, p) => ({ type:"drag", antall:n, mengde:v, enhet:e, sone:z, tempo: z === "egen" && egetTempo ? tempoTekst((sekFra(egetTempo[0]) + sekFra(egetTempo[1])) / 2) : "", pause: p.v, pauseEnhet: p.e });
+  const kvalSone = egetTempo ? "egen" : sone && !["rolig","langtur","progressiv","fartslek","bakke"].includes(sone) ? sone : null;
+  let deler, type;
+  const fyll = (kjerneMin) => { // oppvarming/nedjogg slik at totalen stemmer
+    if (!totalMin) return [15, 10];
+    const rest = Math.max(10, totalMin - kjerneMin); return [Math.max(8, Math.round(rest * .6)), Math.max(5, Math.round(rest * .4))];
+  };
+  const dragMin = (r) => { const sek = r.e === "min" ? r.v * 60 : r.e === "s" ? r.v : (r.e === "km" ? r.v * 1000 : r.v) / 1000 * (kvalSone && TEMPO[kvalSone] ? sekFra(TEMPO[kvalSone][1]) : egetTempo ? sekFra(egetTempo[1]) : 230); return sek / 60; };
+  const standardPause = (r) => pause || (r.e === "m" && r.v <= 400 ? { v: r.v <= 200 ? 45 : 60, e:"s" } : r.e === "m" || r.e === "km" ? { v:90, e:"s" } : r.e === "s" ? { v: Math.max(30, Math.round(r.v * 1.5)), e:"s" } : { v: r.v >= 8 ? 2 : r.v >= 4 ? 90 : 60, e: r.v >= 8 ? "min" : "s" });
+  if (sone === "bakke") {
+    type = "Bakker"; const r = rep || { n: hard ? 12 : 10, v: 45, e: "s" }; const p = pause || { v: 90, e: "s" };
+    const kjerne = r.n * (dragMin(r) + (p.e === "min" ? p.v : p.v / 60)); const [o, n] = fyll(kjerne);
+    deler = [R(o), drag(r.n, r.v, r.e, "fri", p), R(n)];
+  } else if (sone === "fartslek") {
+    type = "Fartslek"; const r = rep || { n: totalMin ? Math.max(5, Math.round((totalMin - 25) / 2)) : 8, v: 1, e: "min" }; const p = pause || { v: 1, e: "min" };
+    deler = [R(15), drag(r.n, r.v, r.e, "hurtighet", p), R(10)]; if (totalMin) { const [o, n] = fyll(r.n * (dragMin(r) + (p.e === "min" ? p.v : p.v / 60))); deler[0] = R(o); deler[2] = R(n); }
+  } else if (sone === "progressiv") {
+    type = "Progressiv"; const T = totalMin || 60;
+    deler = [R(T * .45), del(Math.round(T * .25), "min", "maraton"), del(Math.round(T * .15), "min", "halvmaraton"), R(T * .15)];
+  } else if (rep) {
+    const z = kvalSone || (rep.e === "m" && rep.v <= 400 ? "5km" : rep.e === "m" || rep.e === "km" ? "10km" : "terskel");
+    type = { terskel:"Terskel", "10km":"Intervaller", "5km":"Intervaller", hurtighet:"Fart", halvmaraton:"HM-fart", maraton:"Maratonfart", egen:"Intervaller" }[z];
+    const p = standardPause(rep); const kjerne = rep.n * (dragMin(rep) + (p.e === "min" ? p.v : p.e === "s" ? p.v / 60 : 0.5)); const [o, n] = fyll(kjerne);
+    deler = [R(o), drag(rep.n, rep.v, rep.e, z, p), R(n)];
+  } else if (kvalSone) {
+    type = { terskel:"Terskel", "10km":"10 km-fart", "5km":"5 km-fart", hurtighet:"Fart", halvmaraton:"HM-fart", maraton:"Maratonfart", egen:"Tempo" }[kvalSone];
+    const total = totalMin || (totalKm ? null : kvalSone === "terskel" ? 60 : 55);
+    if (totalKm && !totalMin) { deler = [del(2, "km", "rolig"), del(Math.max(1, totalKm - 4), "km", kvalSone), del(2, "km", "rolig")]; }
+    else if (total >= 35 && (kvalSone === "terskel" || kvalSone === "10km" || kvalSone === "5km" || kvalSone === "egen")) {
+      const lengde = { terskel: hard ? 8 : 6, "10km": hard ? 4 : 3, "5km": hard ? 3 : 2, egen: 5 }[kvalSone];
+      const p = pause || { v: kvalSone === "terskel" ? (hard ? 60 : 90) : 2, e: kvalSone === "terskel" ? "s" : "min" };
+      const pMin = p.e === "min" ? p.v : p.v / 60;
+      const n = Math.max(3, Math.min(12, Math.floor((total - 25) / (lengde + pMin))));
+      const [o, ned] = fyll(n * (lengde + pMin));
+      deler = [R(o), drag(n, lengde, "min", kvalSone, p), R(ned)];
+    } else {
+      const kjerne = totalMin && totalMin < 35 ? totalMin : 20;
+      deler = [R(15), del(kjerne, "min", kvalSone), R(10)];
+    }
+  } else {
+    const lang = sone === "langtur" || (totalMin && totalMin >= 80) || (totalKm && totalKm >= 18);
+    type = lang ? "Langtur" : "Rolig";
+    deler = [totalKm ? del(totalKm, "km", lang ? "langtur" : "rolig") : del(totalMin || (lang ? 90 : 45), "min", lang ? "langtur" : "rolig")];
+    if (stigning) deler.push(drag(6, 20, "s", "hurtighet", { v: 60, e: "s" }));
+  }
+  const mg = (v, e) => `${String(v).replace(".", ",")} ${e === "s" ? "s" : e}`;
+  const hoved = type === "Rolig" || type === "Langtur" ? deler[0] : deler.find((d) => d.type === "drag") || deler.find((d) => d.sone !== "rolig") || deler[0];
+  let navn = hoved.type === "drag" ? `${type} ${hoved.antall} x ${mg(hoved.mengde, hoved.enhet)}` : type === "Progressiv" ? `Progressiv ${totalMin || 60} min` : `${type} ${mg(hoved.mengde, hoved.enhet)}`;
+  if (stigning) navn += " + stigningsløp";
+  if (molle) navn += " (mølle)";
+  if (hard) forstod.unshift("hard");
+  forstod.unshift(type);
+  if (rep) forstod.push(`${rep.n} × ${String(rep.v).replace(".", ",")} ${rep.e === "s" ? "sek" : rep.e}`);
+  if (pause) forstod.push(`pause ${pause.v} ${pause.e === "s" ? "sek" : pause.e}`);
+  if (totalMin) forstod.push(`${totalMin} min totalt`); if (totalKm) forstod.push(`${String(totalKm).replace(".", ",")} km`);
+  if (molle) forstod.push("mølle"); if (stigning) forstod.push("stigningsløp");
+  const steg = tilSteg(deler);
+  // Beskrivelse med møllefart for dragene
+  let beskrivelse = "";
+  if (molle) {
+    const fart = (tp) => km(3600 / ((sekFra(tp[0]) + sekFra(tp[1])) / 2), 1);
+    const hardeste = steg.map((s) => s.gjenta ? s.steg[0] : s).find((s) => s.type === "drag" && s.tempo) || steg.find((s) => s.tempo);
+    beskrivelse = `Mølle${hardeste ? `: ${hardeste.type === "drag" ? "drag" : "rolig"} ${fart(hardeste.tempo)} km/t` : ""}${steg[0] && steg[0].tempo && hardeste !== steg[0] ? `, rolig ${fart(steg[0].tempo)} km/t` : ""}.`;
+  }
+  return { deler, steg, dato: dato ? iso(dato) : null, navn, beskrivelse, forstod };
+}
+
 // ---------- Øktbygger med knapper (ingen syntaks nødvendig) ----------
 const SONEVALG = [["rolig","Rolig"],["langtur","Langtur"],["maraton","Maratonfart"],["halvmaraton","HM-fart"],["terskel","Terskel"],["10km","10 km-fart"],["5km","5 km-fart"],["hurtighet","Fart (rask)"],["fri","Etter følelse"],["egen","Eget tempo"]];
 const MALER = {
@@ -872,6 +1004,15 @@ function tallfelt(verdi, ved, attr = {}) {
 function skjema(tittel, start, ved) {
   let deler = fraSteg(start.steg && start.steg.length ? start.steg : tolkTekst("50min rolig"));
   const dato = el("input", { type:"date", value:start.dato, class:"dato-felt" });
+  const opptatt = el("div", { class:"hint" });
+  const sjekkDato = async () => {
+    opptatt.textContent = "";
+    if (!dato.value) return;
+    await hentFil(filnavn(dato.value)).catch(() => {});
+    const x = oktPaa(dato.value);
+    if (x && !(x.dato === start.dato && x.navn === start.navn)) opptatt.textContent = `Erstatter «${x.navn}» den dagen.`;
+  };
+  dato.addEventListener("change", sjekkDato); setTimeout(sjekkDato, 0);
   const navn = el("input", { value:start.navn || "", placeholder:"Lages automatisk" });
   const besk = el("textarea", { rows:2 }, start.beskrivelse || "");
   const liste = el("div", { class:"bygger" }), forh = el("div"), feil = el("div", { class:"feil" });
@@ -899,19 +1040,30 @@ function skjema(tittel, start, ved) {
   };
   const leggTilDel = (d) => { deler.push(d); tegnListe(); };
   const maler = el("div", { class:"chips" }, ...Object.keys(MALER).map((n) => el("button", { type:"button", class:"chip", onclick: () => { deler = fraSteg(tolkTekst(MALER[n])); if (!navn.value) navn.placeholder = n; tegnListe(); } }, n)));
-  const tekst = el("textarea", { rows:2, autocapitalize:"off", placeholder:"F.eks. 15min rolig, 5x6min terskel p90s, 10min rolig" });
-  const tekstBoks = el("div", { class:"skjult" }, tekst, el("button", { type:"button", style:"margin-top:6px", onclick: () => {
-    try { const s = tolkTekst(tekst.value); if (!s.length) throw new Error("Skriv inn økta."); deler = fraSteg(s); tegnListe(); tekstBoks.classList.add("skjult"); }
-    catch (e) { feil.textContent = e.message; }
-  } }, "Bruk teksten"));
+  // Beskriv økta med vanlige ord
+  const fritt = el("textarea", { rows:2, autocapitalize:"sentences", autocorrect:"off", spellcheck:"false", placeholder:"F.eks. «hard terskel 50 min på mølle torsdag», «10x400 i 5k-fart», «langtur 1t30 søndag»" });
+  const forstod = el("div", { class:"forstod" });
+  const tolk = () => {
+    const tekst = fritt.value.trim(); if (!tekst) return null;
+    if (tekst.includes(",")) { try { const s = tolkTekst(tekst); if (s.length > 1) return { steg: s, deler: fraSteg(s), forstod: ["Som skrevet"], navn: autoNavn(s) }; } catch { /* prøv fritekst */ } }
+    return tolkFritt(tekst);
+  };
+  const forhandsvis = () => { const r = tolk(); forstod.replaceChildren(...(r ? [el("span", { class:"dempet" }, "Forstår: "), ...r.forstod.map((x) => el("span", { class:"merke" }, x))] : [])); };
+  let venter; fritt.addEventListener("input", () => { clearTimeout(venter); venter = setTimeout(forhandsvis, 250); });
+  const brukFritt = () => {
+    const r = tolk(); if (!r) { feil.textContent = "Skriv hva slags økt du vil ha."; return; }
+    deler = r.deler; if (r.dato) { dato.value = r.dato; sjekkDato(); } navn.value = r.navn || ""; if (r.beskrivelse) besk.value = r.beskrivelse;
+    tegnListe(); liste.scrollIntoView({ behavior:"smooth", block:"start" });
+  };
   tegnListe();
-  const lukk = ark(el("h2", {}, tittel), el("label", {}, "Dato"), dato,
-    el("label", {}, "Start fra en mal"), maler,
+  const lukk = ark(el("h2", {}, tittel),
+    el("label", {}, "Beskriv økta med egne ord"), fritt, forstod, el("div", { class:"chips" }, el("button", { type:"button", class:"chip hoved-chip", onclick: brukFritt }, "✨ Lag økt")),
+    el("label", {}, "Dato"), dato, opptatt,
+    el("label", {}, "Eller start fra en mal"), maler,
     el("label", {}, "Økta"), liste,
     el("div", { class:"chips" }, el("button", { type:"button", class:"chip", onclick: () => leggTilDel({ type:"del", mengde:10, enhet:"min", sone:"rolig", tempo:"" }) }, "＋ Del"),
-      el("button", { type:"button", class:"chip", onclick: () => leggTilDel({ type:"drag", antall:5, mengde:3, enhet:"min", sone:"terskel", tempo:"", pause:60, pauseEnhet:"s" }) }, "＋ Intervaller"),
-      el("button", { type:"button", class:"chip lenke", onclick: () => { tekst.value = stegTilTekst(tilSteg(deler)); tekstBoks.classList.toggle("skjult"); } }, "Skriv som tekst")),
-    tekstBoks, forh, feil, el("label", {}, "Navn"), navn, el("label", {}, "Beskrivelse (valgfritt)"), besk,
+      el("button", { type:"button", class:"chip", onclick: () => leggTilDel({ type:"drag", antall:5, mengde:3, enhet:"min", sone:"terskel", tempo:"", pause:60, pauseEnhet:"s" }) }, "＋ Intervaller")),
+    forh, feil, el("label", {}, "Navn"), navn, el("label", {}, "Beskrivelse (valgfritt)"), besk,
     el("div", { class:"knapper" }, el("button", { onclick: () => lukk() }, "Avbryt"), el("button", { class:"hoved", onclick: () => {
       const steg = tilSteg(deler);
       if (!steg.length) { feil.textContent = "Legg til minst én del."; return; }
@@ -975,7 +1127,7 @@ function nyOkt(ds) {
   skjema("Ny økt", { dato: ds || iso(new Date()) }, (ny) => {
     utfor(() => lagre([filnavn(ny.dato)], (f) => {
       const fil = f[filnavn(ny.dato)];
-      if (fil.okter.some((x) => x.dato === ny.dato)) throw new Error("Det ligger allerede en økt den dagen. Endre eller slett den først.");
+      fil.okter = fil.okter.filter((x) => x.dato !== ny.dato); // overskriver økta som lå der
       fil.okter.push(rens(ny));
     }, `Ny økt ${ny.dato}: ${ny.navn} (mobil)`), "Lagt inn. Klokken oppdateres av seg selv.");
   });
@@ -988,7 +1140,7 @@ function endre(o) {
       const gammel = a.okter.find((x) => x.dato === o.dato && x.navn === o.navn);
       if (!gammel) throw new Error("Fant ikke økta lenger. Oppdater og prøv igjen.");
       a.okter = a.okter.filter((x) => x !== gammel);
-      if (b.okter.some((x) => x.dato === ny.dato)) throw new Error("Det ligger allerede en økt den dagen. Bruk «Flytt» for å bytte.");
+      b.okter = b.okter.filter((x) => x.dato !== ny.dato); // overskriver økta som lå der
       const uendret = stegTilTekst(gammel.steg) === stegTilTekst(ny.steg);
       b.okter.push(rens({ ...gammel, ...ny, steg: uendret ? gammel.steg : ny.steg, estimert_s: uendret ? gammel.estimert_s : ny.estimert_s }));
     }, `Endret ${o.dato}: ${ny.navn} (mobil)`), "Lagret. Klokken oppdateres av seg selv.");
