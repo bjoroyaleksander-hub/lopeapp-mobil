@@ -1,0 +1,496 @@
+<!DOCTYPE html>
+<html lang="nb">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f2541b">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Løping">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="ikon.svg">
+<link rel="apple-touch-icon" href="ikon-180.png">
+<title>Løping</title>
+<style>
+:root { --bg:#f3f3f1; --kort:#fff; --tekst:#242428; --dempet:#6d6d78; --linje:#e4e4e1; --hoved:#f2541b; --hoved-mork:#c93f0c; --ok:#1f8a4c; --fare:#c0262d; --blaa:#2f6fb3; }
+* { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+body { margin:0; font:16px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif; background:var(--bg); color:var(--tekst); padding-bottom:calc(84px + env(safe-area-inset-bottom)); }
+header { position:sticky; top:0; z-index:5; background:var(--kort); border-bottom:1px solid var(--linje); padding:calc(10px + env(safe-area-inset-top)) 16px 10px; display:flex; align-items:center; gap:10px; }
+header h1 { font-size:18px; margin:0; flex:1; } header h1 span { color:var(--hoved); }
+main { padding:14px 14px 0; max-width:640px; margin:0 auto; }
+.skjult { display:none !important; }
+button { font:inherit; font-weight:600; border:1px solid #cfcfcb; background:var(--kort); color:var(--tekst); border-radius:22px; padding:9px 16px; cursor:pointer; }
+button.hoved { background:var(--hoved); border-color:var(--hoved); color:#fff; }
+button.fare { color:var(--fare); }
+button.ikon { border:none; background:none; padding:6px 10px; font-size:22px; line-height:1; }
+input, textarea { font:inherit; width:100%; padding:10px 12px; border:1px solid var(--linje); border-radius:10px; background:#fff; color:var(--tekst); }
+label { display:block; font-size:13px; color:var(--dempet); margin:12px 0 4px; }
+.kort { background:var(--kort); border-radius:14px; padding:14px 16px; margin-bottom:12px; box-shadow:0 1px 2px rgba(0,0,0,.05); }
+.idag { border-left:5px solid var(--hoved); }
+.idag .over { font-size:12px; font-weight:700; text-transform:uppercase; letter-spacing:.06em; color:var(--hoved); }
+.idag h2 { margin:4px 0 6px; font-size:22px; }
+.dempet { color:var(--dempet); font-size:14px; }
+.ukehode { display:flex; align-items:center; margin:18px 0 8px; }
+.ukehode h3 { flex:1; margin:0; font-size:16px; text-align:center; }
+.ukehode .fase { display:block; font-weight:400; font-size:12px; color:var(--dempet); }
+.dag { display:flex; gap:12px; align-items:center; background:var(--kort); border-radius:12px; padding:11px 12px; margin-bottom:6px; cursor:pointer; border:2px solid transparent; }
+.dag.i-dag { border-color:var(--hoved); }
+.dag.forbi { opacity:.55; }
+.dag .dato { width:44px; text-align:center; flex:none; }
+.dag .dato b { display:block; font-size:19px; line-height:1.1; } .dag .dato small { color:var(--dempet); font-size:12px; text-transform:uppercase; }
+.dag .stripe { width:5px; align-self:stretch; border-radius:3px; flex:none; }
+.dag .info { flex:1; min-width:0; }
+.dag .navn { font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.dag .under { font-size:13px; color:var(--dempet); }
+.dag.fri .navn { color:var(--dempet); font-weight:400; }
+.merke { font-size:11px; font-weight:700; padding:2px 7px; border-radius:10px; background:#eef0f3; color:var(--dempet); white-space:nowrap; }
+.merke.klokke { background:#e3f4ea; color:var(--ok); } .merke.snart { background:#fff1dc; color:#9a5b00; }
+.bunn { position:fixed; left:0; right:0; bottom:0; padding:10px 14px calc(10px + env(safe-area-inset-bottom)); background:linear-gradient(transparent, var(--bg) 30%); display:flex; justify-content:center; }
+.bunn button { box-shadow:0 4px 14px rgba(242,84,27,.35); padding:13px 26px; }
+.ark { position:fixed; inset:0; z-index:20; background:rgba(20,20,25,.45); display:flex; align-items:flex-end; }
+.ark > div { background:var(--kort); width:100%; max-width:640px; margin:0 auto; border-radius:18px 18px 0 0; padding:18px 18px calc(18px + env(safe-area-inset-bottom)); max-height:88vh; overflow:auto; animation:opp .18s ease-out; }
+@keyframes opp { from { transform:translateY(40px); opacity:.5; } }
+.ark h2 { margin:0 0 4px; font-size:20px; }
+.knapper { display:flex; gap:8px; flex-wrap:wrap; margin-top:16px; } .knapper button { flex:1; }
+.steg { list-style:none; padding:0; margin:12px 0 0; }
+.steg li { display:flex; gap:10px; padding:7px 0; border-bottom:1px solid var(--linje); font-size:15px; }
+.steg li .prikk { width:10px; height:10px; border-radius:50%; margin-top:6px; flex:none; }
+.steg li.inne { padding-left:18px; }
+.hint { font-size:13px; color:var(--dempet); margin-top:4px; }
+.feil { color:var(--fare); font-size:14px; margin-top:8px; }
+.toast { position:fixed; left:50%; transform:translateX(-50%); bottom:calc(90px + env(safe-area-inset-bottom)); background:#242428; color:#fff; padding:10px 16px; border-radius:20px; font-size:14px; z-index:30; max-width:90vw; text-align:center; }
+.helse { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; }
+.helse div { background:var(--kort); border-radius:12px; padding:10px; text-align:center; }
+.helse b { display:block; font-size:20px; } .helse small { color:var(--dempet); font-size:12px; }
+.siste h3 { margin:2px 0 4px; font-size:17px; }
+.siste .tall { display:flex; gap:16px; margin-top:6px; } .siste .tall b { display:block; font-size:18px; } .siste .tall small { color:var(--dempet); font-size:12px; }
+</style>
+</head>
+<body>
+<header><h1><span>●</span> Løping</h1><button class="ikon" id="oppdater" aria-label="Oppdater">⟳</button><button class="ikon" id="meny" aria-label="Innstillinger">⚙</button></header>
+<main>
+  <section id="oppsett" class="skjult">
+    <div class="kort">
+      <h2 style="margin-top:0">Koble til planen</h2>
+      <p class="dempet">Planen din ligger i GitHub. Telefonen trenger en egen tilgangsnøkkel som bare gir tilgang til lopeapp-repoet. Nøkkelen lagres bare på denne telefonen.</p>
+      <ol class="dempet" style="padding-left:20px">
+        <li>Åpne <a id="lenke-token" target="_blank" rel="noopener">GitHub → ny tilgangsnøkkel</a>.</li>
+        <li>Under «Repository access» velger du <b>Only select repositories</b> og deretter <b>lopeapp</b>.</li>
+        <li>Under «Permissions» setter du <b>Contents</b> til <b>Read and write</b>.</li>
+        <li>Trykk «Generate token», kopier nøkkelen og lim den inn her.</li>
+      </ol>
+      <label for="token">Tilgangsnøkkel</label>
+      <input id="token" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="github_pat_…">
+      <label for="repo">Repo</label>
+      <input id="repo" autocapitalize="off" spellcheck="false">
+      <div class="feil" id="oppsett-feil"></div>
+      <div class="knapper"><button class="hoved" id="lagre-token">Koble til</button></div>
+    </div>
+  </section>
+  <section id="hoved" class="skjult">
+    <div id="i-dag"></div>
+    <div id="siste"></div>
+    <div class="ukehode"><button class="ikon" id="forrige" aria-label="Forrige uke">‹</button><h3 id="uketittel"></h3><button class="ikon" id="neste" aria-label="Neste uke">›</button></div>
+    <div id="uke"></div>
+    <p class="hint" style="text-align:center;margin:14px 0">Trykk på en dag for å se, endre eller flytte økta. Endringer går til klokken av seg selv (neste 7 dager, fra kl. 08).</p>
+  </section>
+</main>
+<div class="bunn skjult" id="bunn"><button class="hoved" id="ny">＋ Ny økt</button></div>
+<div id="ark-rot"></div>
+
+<script>
+"use strict";
+// ---------- Konstanter (samme som appen og GitHub-jobben) ----------
+const TEMPO = { rolig:["5:20","4:50"], langtur:["5:20","4:50"], maraton:["3:55","3:48"], halvmaraton:["3:40","3:37"], terskel:["3:35","3:30"], "10km":["3:24","3:22"], "5km":["3:17","3:12"], hurtighet:["3:08","3:00"] };
+const SONER = [["rolig","Rolig","#8cc9a0"],["langtur","Langtur","#6fb88a"],["maraton","MP","#f2c14e"],["halvmaraton","HM","#f59a3c"],["terskel","Terskel","#f2541b"],["10km","10 km","#d9361f"],["5km","5 km","#b3202a"],["hurtighet","Fart","#7a1d5c"],["fri","Fri","#b9b9b3"]];
+const SONE = Object.fromEntries(SONER.map(([k,n,f]) => [k,{navn:n,farge:f}]));
+const STEGNAVN = { oppvarming:"Oppvarming", nedjogg:"Nedjogg", rolig:"Rolig", drag:"Drag", pause:"Pause" };
+const DAGER = ["man","tir","ons","tor","fre","lør","søn"];
+const MND = ["jan","feb","mar","apr","mai","jun","jul","aug","sep","okt","nov","des"];
+const API = "https://api.github.com";
+
+const $ = (s) => document.querySelector(s);
+function el(tag, attr, ...barn) {
+  const e = document.createElement(tag);
+  for (const [k,v] of Object.entries(attr || {})) {
+    if (v == null || v === false) continue;
+    if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
+    else if (k === "style") e.style.cssText = v;
+    else e.setAttribute(k, v);
+  }
+  for (const b of barn.flat()) if (b != null && b !== false) e.append(b instanceof Node ? b : String(b));
+  return e;
+}
+function toast(t, ms = 3500) { const e = el("div",{class:"toast"},t); document.body.append(e); setTimeout(() => e.remove(), ms); }
+
+// ---------- Datoer ----------
+const iso = (d) => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
+const fraIso = (s) => { const [y,m,d] = s.split("-").map(Number); return new Date(y, m-1, d); };
+const leggTil = (d, n) => { const x = new Date(d); x.setDate(x.getDate()+n); return x; };
+const mandag = (d) => leggTil(d, -((d.getDay()+6)%7));
+function isoUke(d) {
+  const t = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));
+  const dag = t.getUTCDay() || 7; t.setUTCDate(t.getUTCDate() + 4 - dag);
+  const aar = t.getUTCFullYear(); const uke = Math.ceil(((t - Date.UTC(aar,0,1)) / 864e5 + 1) / 7);
+  return [aar, uke];
+}
+const filnavn = (dato) => { const [a,u] = isoUke(fraIso(dato)); return `${a}-W${String(u).padStart(2,"0")}.json`; };
+const datoTekst = (s) => { const d = fraIso(s); return `${DAGER[(d.getDay()+6)%7]} ${d.getDate()}. ${MND[d.getMonth()]}`; };
+
+// ---------- Tempo og steg ----------
+const sekFra = (t) => { const [a,b] = String(t).split(":").map(Number); return a*60+b; };
+const tempoTekst = (s) => `${Math.floor(s/60)}:${String(Math.round(s%60)).padStart(2,"0")}`;
+const varighet = (s) => { s = Math.round(s/60); return s >= 60 ? `${Math.floor(s/60)} t ${s%60} min` : `${s} min`; };
+function soneFraTempo(tempo) {
+  if (!tempo) return "fri";
+  for (const [k] of SONER) if (TEMPO[k] && TEMPO[k][0] === tempo[0] && TEMPO[k][1] === tempo[1]) return k;
+  return "egen";
+}
+function tolkTekst(tekst) {
+  const deler = tekst.split(/[,+\n;]+/).map((d) => d.trim().toLowerCase()).filter(Boolean);
+  const steg = [];
+  const mengde = (t) => {
+    let m;
+    if ((m = t.match(/^(\d+(?:[.,]\d+)?)\s*(km|k)$/))) return { distanse_m: Math.round(parseFloat(m[1].replace(",",".")) * 1000) };
+    if ((m = t.match(/^(\d+)\s*m$/))) return { distanse_m: Number(m[1]) };
+    if ((m = t.match(/^(\d+(?:[.,]\d+)?)\s*(min|')$/))) return { tid_s: Math.round(parseFloat(m[1].replace(",",".")) * 60) };
+    if ((m = t.match(/^(\d+)\s*(s|sek)$/))) return { tid_s: Number(m[1]) };
+    if ((m = t.match(/^(\d+):(\d{2})$/))) return { tid_s: Number(m[1])*60 + Number(m[2]) };
+    return null;
+  };
+  const soneOrd = { rolig:"rolig", lett:"rolig", lang:"langtur", langtur:"langtur", mp:"maraton", maraton:"maraton", hm:"halvmaraton",
+    halvmaraton:"halvmaraton", terskel:"terskel", t:"terskel", "10k":"10km", "10km":"10km", "5k":"5km", "5km":"5km",
+    fart:"hurtighet", hurtighet:"hurtighet", fri:"fri", bakke:"fri", bakker:"fri", hardt:"fri" };
+  for (const del of deler) {
+    let m = del.match(/^(\d+)\s*x\s*(.+)$/);
+    const gjenta = m ? Number(m[1]) : 0;
+    let p = null;
+    const rest = (m ? m[2] : del).replace(/\bp(?:ause)?\s*(\S+)/, (_, x) => { p = x; return ""; });
+    const pause = gjenta && p ? mengde(p) : null;
+    const ord = rest.split(/\s+/).filter(Boolean);
+    const mg = mengde(ord[0] || "");
+    if (!mg) throw new Error(`Skjønner ikke «${del}». Start hver del med tid eller distanse, f.eks. «10min» eller «2k».`);
+    let sone = null, tempo = null;
+    for (const o of ord.slice(1)) {
+      if (soneOrd[o]) sone = soneOrd[o];
+      const t = o.match(/^@?(\d):(\d{2})$/);
+      if (t) { const s = Number(t[1])*60 + Number(t[2]); tempo = [tempoTekst(s+3), tempoTekst(s-3)]; }
+    }
+    sone = sone || (tempo ? "egen" : gjenta ? "terskel" : "rolig");
+    const s = { ...mg, type: sone === "rolig" || sone === "langtur" ? "rolig" : "drag" };
+    if (tempo) s.tempo = tempo; else if (TEMPO[sone]) s.tempo = [...TEMPO[sone]];
+    steg.push(gjenta ? { gjenta, steg: [s, { type:"pause", ...(pause || {}) }] } : s);
+  }
+  if (steg.length > 1) {
+    if (steg[0].type === "rolig") steg[0].type = "oppvarming";
+    const sist = steg[steg.length-1];
+    if (sist.type === "rolig") sist.type = "nedjogg";
+  }
+  return steg;
+}
+function stegTilTekst(steg) {
+  const mg = (s) => s.distanse_m ? (s.distanse_m >= 1000 ? `${(s.distanse_m/1000).toString().replace(".",",")}k` : `${s.distanse_m}m`)
+    : s.tid_s ? (s.tid_s % 60 === 0 ? `${s.tid_s/60}min` : `${s.tid_s}s`) : "10min";
+  const sn = (s) => { const z = soneFraTempo(s.tempo); return z === "egen" ? `@${s.tempo[1]}` : z === "fri" ? (s.type === "drag" ? "fri" : "rolig") : ({ maraton:"mp", halvmaraton:"hm", "10km":"10k", "5km":"5k", hurtighet:"fart" }[z] || z); };
+  return (steg || []).map((s) => {
+    if (s.gjenta) {
+      const d = s.steg.find((x) => x.type !== "pause") || s.steg[0];
+      const p = s.steg.find((x) => x.type === "pause");
+      return `${s.gjenta}x${mg(d)} ${sn(d)}${p && (p.tid_s || p.distanse_m) ? " p" + mg(p) : ""}`;
+    }
+    return `${mg(s)} ${sn(s)}`;
+  }).join(", ");
+}
+function estimer(steg) {
+  let sek = 0, m = 0;
+  const fart = (s) => s.tempo ? (sekFra(s.tempo[0]) + sekFra(s.tempo[1])) / 2 : s.type === "pause" ? sekFra(TEMPO.rolig[0]) + 60 : (sekFra(TEMPO.rolig[0]) + sekFra(TEMPO.rolig[1])) / 2;
+  const gaa = (liste, n) => liste.forEach((s) => {
+    if (s.gjenta) return gaa(s.steg, n * s.gjenta);
+    const f = fart(s);
+    const t = s.distanse_m ? (s.distanse_m/1000) * f : s.tid_s || (s.type === "pause" ? 90 : 600);
+    sek += t*n; m += (s.distanse_m || (t/f)*1000) * n;
+  });
+  gaa(steg || [], 1);
+  return { sek, m };
+}
+function hardesteFarge(steg) {
+  const rang = ["fri","rolig","langtur","maraton","halvmaraton","terskel","10km","5km","hurtighet"];
+  let best = -1, sone = "rolig";
+  const gaa = (l) => l.forEach((s) => { if (s.gjenta) return gaa(s.steg); if (s.type === "pause") return; const z = soneFraTempo(s.tempo); const r = z === "egen" ? 5 : rang.indexOf(z); if (r > best) { best = r; sone = z === "egen" ? "terskel" : z; } });
+  gaa(steg || []);
+  return (SONE[sone] || SONE.rolig).farge;
+}
+function stegListe(steg) {
+  const ul = el("ul", { class:"steg" });
+  const mg = (s) => s.distanse_m ? (s.distanse_m >= 1000 ? `${(s.distanse_m/1000).toString().replace(".",",")} km` : `${s.distanse_m} m`) : s.tid_s ? (s.tid_s >= 60 ? `${+(s.tid_s/60).toFixed(1)} min`.replace(".",",") : `${s.tid_s} s`) : "trykk runde";
+  const linje = (s, inne) => {
+    const z = soneFraTempo(s.tempo);
+    const farge = s.type === "pause" ? "#d5d5d0" : (SONE[z] || SONE.terskel).farge;
+    const tempo = s.tempo ? ` · ${s.tempo[1]}–${s.tempo[0]}/km` : "";
+    ul.append(el("li", { class: inne ? "inne" : "" }, el("span", { class:"prikk", style:`background:${farge}` }), el("span", {}, `${STEGNAVN[s.type] || s.type} ${mg(s)}${tempo}`)));
+  };
+  (steg || []).forEach((s) => {
+    if (s.gjenta) { ul.append(el("li", {}, el("b", {}, `${s.gjenta} ×`))); s.steg.forEach((x) => linje(x, true)); }
+    else linje(s, false);
+  });
+  return ul;
+}
+
+// ---------- GitHub ----------
+const oppsett = { get token() { return localStorage.getItem("lopeapp_token") || ""; }, get repo() { return localStorage.getItem("lopeapp_repo") || "bjoroyaleksander-hub/lopeapp"; } };
+async function gh(sti, valg = {}) {
+  const r = await fetch(API + sti, { ...valg, cache: "no-store", headers: { Authorization: `Bearer ${oppsett.token}`, Accept: "application/vnd.github+json", ...(valg.body ? { "Content-Type": "application/json" } : {}), ...(valg.headers || {}) } });
+  if (!r.ok) { const e = new Error(`GitHub svarte ${r.status}`); e.status = r.status; e.tekst = await r.text(); throw e; }
+  return r.status === 204 ? null : r.json();
+}
+const b64 = (tekst) => { const b = new TextEncoder().encode(tekst); let s = ""; for (const x of b) s += String.fromCharCode(x); return btoa(s); };
+const fraB64 = (s) => new TextDecoder().decode(Uint8Array.from(atob(s.replace(/\n/g,"")), (c) => c.charCodeAt(0)));
+
+const tilstand = { filer: {}, liste: null, status: { okter: {} }, siste: null, visUke: mandag(new Date()) };
+
+async function hentListe() {
+  const liste = await gh(`/repos/${oppsett.repo}/contents/okter?ref=main`);
+  tilstand.liste = Object.fromEntries(liste.filter((f) => f.name.endsWith(".json")).map((f) => [f.name, f.sha]));
+}
+async function hentFil(navn, tving = false) {
+  const sha = tilstand.liste[navn];
+  if (!sha) { tilstand.filer[navn] = { uke: navn.replace(".json",""), okter: [] }; return tilstand.filer[navn]; }
+  const lager = JSON.parse(localStorage.getItem("lopeapp_fil_" + navn) || "null");
+  if (!tving && lager && lager.sha === sha) { tilstand.filer[navn] = lager.data; return lager.data; }
+  const blob = await gh(`/repos/${oppsett.repo}/git/blobs/${sha}`);
+  const data = JSON.parse(fraB64(blob.content));
+  localStorage.setItem("lopeapp_fil_" + navn, JSON.stringify({ sha, data }));
+  tilstand.filer[navn] = data;
+  return data;
+}
+async function hentStatus() {
+  try { const f = await gh(`/repos/${oppsett.repo}/contents/okter/sendt.json?ref=main`); tilstand.status = JSON.parse(fraB64(f.content)); } catch { tilstand.status = { okter: {} }; }
+  try { const f = await gh(`/repos/${oppsett.repo}/contents/data/siste.json?ref=main`); tilstand.siste = JSON.parse(fraB64(f.content)); } catch { tilstand.siste = null; }
+}
+// Skriver flere ukefiler i én commit. endre(filer) får filene (hentet på nytt) og endrer dem.
+async function lagre(navnene, endre, melding) {
+  for (let forsok = 0; forsok < 3; forsok++) {
+    await hentListe();
+    for (const n of navnene) await hentFil(n, true);
+    const filer = Object.fromEntries(navnene.map((n) => [n, structuredClone(tilstand.filer[n])]));
+    endre(filer);
+    const ref = await gh(`/repos/${oppsett.repo}/git/ref/heads/main`);
+    const commit = await gh(`/repos/${oppsett.repo}/git/commits/${ref.object.sha}`);
+    const tre = await gh(`/repos/${oppsett.repo}/git/trees`, { method:"POST", body: JSON.stringify({ base_tree: commit.tree.sha, tree: navnene.map((n) => {
+      filer[n].okter.sort((a,b) => (a.dato || "").localeCompare(b.dato || ""));
+      return { path: `okter/${n}`, mode: "100644", type: "blob", content: JSON.stringify(filer[n], null, 1) };
+    }) }) });
+    const ny = await gh(`/repos/${oppsett.repo}/git/commits`, { method:"POST", body: JSON.stringify({ message: melding, tree: tre.sha, parents: [ref.object.sha] }) });
+    try {
+      await gh(`/repos/${oppsett.repo}/git/refs/heads/main`, { method:"PATCH", body: JSON.stringify({ sha: ny.sha, force: false }) });
+    } catch (e) { if (e.status === 422) continue; throw e; }
+    for (const n of navnene) { tilstand.filer[n] = filer[n]; localStorage.removeItem("lopeapp_fil_" + n); }
+    await hentListe();
+    return;
+  }
+  throw new Error("Noen andre endret planen samtidig. Prøv igjen.");
+}
+
+// ---------- Visning ----------
+function statusFor(o) {
+  const i_dag = iso(new Date());
+  if (tilstand.status.okter && tilstand.status.okter[`${o.dato}|${o.navn}`]) return ["På klokken", "klokke"];
+  if (o.dato < i_dag) return null;
+  if (o.dato <= iso(leggTil(new Date(), 7))) return ["Sendes snart", "snart"];
+  return null;
+}
+function oktPaa(dato) { const f = tilstand.filer[filnavn(dato)]; return f ? f.okter.find((o) => o.dato === dato) : null; }
+
+async function tegn() {
+  const i_dag = iso(new Date());
+  const man = tilstand.visUke;
+  await Promise.all([hentFil(filnavn(i_dag)), hentFil(filnavn(iso(man)))]);
+  // I dag
+  const o = oktPaa(i_dag);
+  const idag = $("#i-dag"); idag.replaceChildren();
+  const kort = el("div", { class:"kort idag", onclick: o ? () => visOkt(o) : null },
+    el("div", { class:"over" }, `I dag · ${datoTekst(i_dag)}`),
+    el("h2", {}, o ? o.navn : "Fri / ingen økt"),
+    o ? el("div", { class:"dempet" }, o.beskrivelse || stegTilTekst(o.steg)) : el("div", { class:"dempet" }, "Hvil godt."),
+    o ? el("div", { class:"dempet", style:"margin-top:6px" }, `ca. ${varighet(o.estimert_s || estimer(o.steg).sek)} · ${(estimer(o.steg).m/1000).toFixed(1).replace(".",",")} km`) : null);
+  idag.append(kort);
+  // Siste økt (fra GitHub-jobben)
+  const siste = $("#siste"); siste.replaceChildren();
+  if (tilstand.siste && tilstand.siste.okt) {
+    const s = tilstand.siste.okt;
+    siste.append(el("div", { class:"kort siste" }, el("div", { class:"dempet" }, `Siste økt · ${datoTekst(s.dato)}`), el("h3", {}, s.lenke ? el("a", { href:s.lenke, target:"_blank", rel:"noopener", style:"color:inherit;text-decoration:none" }, s.navn || "Løpetur") : (s.navn || "Løpetur")),
+      s.vurdering ? el("div", { class:"dempet" }, s.vurdering) : null,
+      el("div", { class:"tall" }, ...[["km", s.km != null ? String(s.km).replace(".",",") : null], ["tempo", s.tempo], ["snittpuls", s.puls]].filter(([,v]) => v != null).map(([k,v]) => el("div", {}, el("b", {}, v), el("small", {}, k))))));
+    const h = tilstand.siste.helse || {};
+    const ruter = [["hvilepuls", h.hvilepuls], ["søvn", h.sovn], ["HRV", h.hrv]].filter(([,v]) => v != null);
+    if (ruter.length) siste.append(el("div", { class:"helse", style:"margin-bottom:12px" }, ...ruter.map(([k,v]) => el("div", {}, el("b", {}, v), el("small", {}, k)))));
+  }
+  // Uka
+  const [aar, nr] = isoUke(man);
+  const fil = tilstand.filer[filnavn(iso(man))];
+  $("#uketittel").replaceChildren(`Uke ${nr}`, el("span", { class:"fase" }, `${man.getDate()}. ${MND[man.getMonth()]} – ${leggTil(man,6).getDate()}. ${MND[leggTil(man,6).getMonth()]}${fil && fil.fase ? " · " + fil.fase : ""}`));
+  const uke = $("#uke"); uke.replaceChildren();
+  let km = 0, tid = 0;
+  for (let i = 0; i < 7; i++) {
+    const d = leggTil(man, i), ds = iso(d), x = oktPaa(ds);
+    if (x) { const e = estimer(x.steg); km += e.m/1000; tid += x.estimert_s || e.sek; }
+    const st = x && statusFor(x);
+    uke.append(el("div", { class:`dag${ds === i_dag ? " i-dag" : ""}${ds < i_dag ? " forbi" : ""}${x ? "" : " fri"}`, onclick: () => x ? visOkt(x) : nyOkt(ds) },
+      el("div", { class:"dato" }, el("small", {}, DAGER[i]), el("b", {}, d.getDate())),
+      el("div", { class:"stripe", style:`background:${x ? hardesteFarge(x.steg) : "transparent"}` }),
+      el("div", { class:"info" }, el("div", { class:"navn" }, x ? x.navn : "Fri"), x ? el("div", { class:"under" }, `${varighet(x.estimert_s || estimer(x.steg).sek)}`) : null),
+      st ? el("span", { class:`merke ${st[1]}` }, st[0]) : null));
+  }
+  uke.append(el("div", { class:"hint", style:"text-align:center" }, `Sum ca. ${Math.round(km)} km · ${varighet(tid)}`));
+}
+
+function ark(...innhold) {
+  const rot = $("#ark-rot");
+  const lukk = () => rot.replaceChildren();
+  const bak = el("div", { class:"ark", onclick: (e) => { if (e.target === bak) lukk(); } }, el("div", {}, ...innhold));
+  rot.replaceChildren(bak);
+  return lukk;
+}
+
+function visOkt(o) {
+  const st = statusFor(o);
+  const lukk = ark(
+    el("div", { class:"dempet" }, datoTekst(o.dato), st ? " · " : "", st ? el("span", { class:`merke ${st[1]}` }, st[0]) : null),
+    el("h2", {}, o.navn),
+    o.beskrivelse ? el("div", { class:"dempet" }, o.beskrivelse) : null,
+    stegListe(o.steg),
+    el("div", { class:"knapper" },
+      el("button", { onclick: () => { lukk(); flytt(o); } }, "Flytt"),
+      el("button", { onclick: () => { lukk(); endre(o); } }, "Endre"),
+      el("button", { class:"fare", onclick: () => { lukk(); slett(o); } }, "Slett")));
+}
+
+async function utfor(arbeid, ferdig) {
+  const vent = el("div", { class:"toast" }, "Lagrer …"); document.body.append(vent);
+  try { await arbeid(); vent.remove(); toast(ferdig); await tegn(); }
+  catch (e) { vent.remove(); toast(`Klarte ikke å lagre: ${e.message}`, 6000); console.error(e); }
+}
+
+function flytt(o) {
+  const inp = el("input", { type:"date", value:o.dato });
+  const info = el("div", { class:"hint" });
+  const oppd = () => { const x = inp.value && inp.value !== o.dato ? oktPaa(inp.value) : null; info.textContent = x ? `Bytter plass med «${x.navn}».` : ""; };
+  inp.addEventListener("change", async () => { if (inp.value) await hentFil(filnavn(inp.value)); oppd(); });
+  const lukk = ark(el("h2", {}, "Flytt økt"), el("div", { class:"dempet" }, o.navn), el("label", {}, "Ny dato"), inp, info,
+    el("div", { class:"knapper" }, el("button", { onclick: () => lukk() }, "Avbryt"), el("button", { class:"hoved", onclick: () => {
+      const ny = inp.value; if (!ny || ny === o.dato) return lukk();
+      lukk();
+      const filene = [...new Set([filnavn(o.dato), filnavn(ny)])];
+      utfor(() => lagre(filene, (f) => {
+        const a = f[filnavn(o.dato)], b = f[filnavn(ny)];
+        const denne = a.okter.find((x) => x.dato === o.dato && x.navn === o.navn);
+        if (!denne) throw new Error("Fant ikke økta lenger. Oppdater og prøv igjen.");
+        const andre = b.okter.find((x) => x.dato === ny);
+        a.okter = a.okter.filter((x) => x !== denne);
+        if (andre) { b.okter = b.okter.filter((x) => x !== andre); a.okter.push({ ...andre, dato: o.dato, kilde: "app" }); }
+        b.okter.push({ ...denne, dato: ny, kilde: "app" });
+      }, `Flyttet ${o.navn} til ${ny} (mobil)`), "Flyttet. Klokken oppdateres av seg selv.");
+    } }, "Flytt")));
+}
+
+function skjema(tittel, start, ved) {
+  const dato = el("input", { type:"date", value:start.dato });
+  const tekst = el("textarea", { rows:3, autocapitalize:"off" }, start.tekst || "");
+  const navn = el("input", { value:start.navn || "", placeholder:"Lages automatisk" });
+  const besk = el("textarea", { rows:2 }, start.beskrivelse || "");
+  const forh = el("div"); const feil = el("div", { class:"feil" });
+  const vis = () => { feil.textContent = ""; try { const s = tolkTekst(tekst.value); const e = estimer(s); forh.replaceChildren(el("div", { class:"hint" }, `ca. ${varighet(e.sek)} · ${(e.m/1000).toFixed(1).replace(".",",")} km`), stegListe(s)); } catch (e) { forh.replaceChildren(); feil.textContent = e.message; } };
+  tekst.addEventListener("input", vis); vis();
+  const lukk = ark(el("h2", {}, tittel), el("label", {}, "Dato"), dato,
+    el("label", {}, "Økta"), tekst, el("div", { class:"hint" }, "F.eks. «15min rolig, 5x6min terskel p90s, 10min rolig» eller «12k rolig». Soner: rolig, langtur, mp, hm, terskel, 10k, 5k, fart, fri, eller eget tempo som @3:40."),
+    forh, feil, el("label", {}, "Navn"), navn, el("label", {}, "Beskrivelse (valgfritt)"), besk,
+    el("div", { class:"knapper" }, el("button", { onclick: () => lukk() }, "Avbryt"), el("button", { class:"hoved", onclick: () => {
+      let steg; try { steg = tolkTekst(tekst.value); if (!steg.length) throw new Error("Skriv inn økta."); } catch (e) { feil.textContent = e.message; return; }
+      if (!dato.value) { feil.textContent = "Velg dato."; return; }
+      const n = navn.value.trim() || autoNavn(steg);
+      lukk();
+      ved({ dato: dato.value, navn: n, beskrivelse: besk.value.trim() || undefined, steg, estimert_s: Math.round(estimer(steg).sek), kilde: "app" });
+    } }, "Lagre")));
+}
+
+function nyOkt(ds) {
+  skjema("Ny økt", { dato: ds || iso(new Date()) }, (ny) => {
+    utfor(() => lagre([filnavn(ny.dato)], (f) => {
+      const fil = f[filnavn(ny.dato)];
+      if (fil.okter.some((x) => x.dato === ny.dato)) throw new Error("Det ligger allerede en økt den dagen. Endre eller slett den først.");
+      fil.okter.push(rens(ny));
+    }, `Ny økt ${ny.dato}: ${ny.navn} (mobil)`), "Lagt inn. Klokken oppdateres av seg selv.");
+  });
+}
+function endre(o) {
+  skjema("Endre økt", { dato: o.dato, tekst: stegTilTekst(o.steg), navn: o.navn, beskrivelse: o.beskrivelse }, (ny) => {
+    const filene = [...new Set([filnavn(o.dato), filnavn(ny.dato)])];
+    utfor(() => lagre(filene, (f) => {
+      const a = f[filnavn(o.dato)], b = f[filnavn(ny.dato)];
+      const gammel = a.okter.find((x) => x.dato === o.dato && x.navn === o.navn);
+      if (!gammel) throw new Error("Fant ikke økta lenger. Oppdater og prøv igjen.");
+      a.okter = a.okter.filter((x) => x !== gammel);
+      if (b.okter.some((x) => x.dato === ny.dato)) throw new Error("Det ligger allerede en økt den dagen. Bruk «Flytt» for å bytte.");
+      const uendret = stegTilTekst(gammel.steg) === stegTilTekst(ny.steg);
+      b.okter.push(rens({ ...gammel, ...ny, steg: uendret ? gammel.steg : ny.steg, estimert_s: uendret ? gammel.estimert_s : ny.estimert_s }));
+    }, `Endret ${o.dato}: ${ny.navn} (mobil)`), "Lagret. Klokken oppdateres av seg selv.");
+  });
+}
+function slett(o) {
+  const lukk = ark(el("h2", {}, "Slette økta?"), el("div", { class:"dempet" }, `${datoTekst(o.dato)}: ${o.navn}. Ligger den på klokken, fjernes den fra Garmin Connect.`),
+    el("div", { class:"knapper" }, el("button", { onclick: () => lukk() }, "Avbryt"), el("button", { class:"hoved", style:"background:var(--fare);border-color:var(--fare)", onclick: () => {
+      lukk();
+      utfor(() => lagre([filnavn(o.dato)], (f) => { const fil = f[filnavn(o.dato)]; fil.okter = fil.okter.filter((x) => !(x.dato === o.dato && x.navn === o.navn)); }, `Slettet ${o.dato}: ${o.navn} (mobil)`), "Slettet.");
+    } }, "Slett")));
+}
+function autoNavn(steg) {
+  const mg = (s) => s.distanse_m ? (s.distanse_m >= 1000 ? `${(s.distanse_m/1000).toString().replace(".",",")} km` : `${s.distanse_m} m`) : `${Math.round((s.tid_s || 0)/60*10)/10} min`.replace(".",",");
+  const sn = (s) => { const z = soneFraTempo(s.tempo); return z === "egen" ? "Drag" : z === "fri" ? (s.type === "drag" ? "Drag" : "Rolig") : SONE[z].navn; };
+  const g = steg.find((s) => s.gjenta);
+  if (g) { const d = g.steg.find((x) => x.type !== "pause") || g.steg[0]; return `${sn(d)} ${g.gjenta} x ${mg(d)}`; }
+  const hard = steg.find((s) => s.type === "drag");
+  if (hard) return `${sn(hard)} ${mg(hard)}`;
+  const e = estimer(steg);
+  return steg.every((s) => s.distanse_m) ? `Rolig ${Math.round(e.m/1000)} km` : `Rolig ${Math.round(e.sek/60)} min`;
+}
+const rens = (o) => Object.fromEntries(Object.entries(o).filter(([k,v]) => v != null && v !== "" && ["dato","navn","beskrivelse","kategori","steg","fase","estimert_s","kilde"].includes(k)));
+
+// ---------- Oppstart ----------
+function visOppsett(feil) {
+  $("#hoved").classList.add("skjult"); $("#bunn").classList.add("skjult"); $("#oppsett").classList.remove("skjult");
+  $("#repo").value = oppsett.repo; $("#token").value = "";
+  $("#oppsett-feil").textContent = feil || "";
+  const navn = encodeURIComponent("Løpeapp mobil");
+  $("#lenke-token").href = `https://github.com/settings/personal-access-tokens/new?name=${navn}&description=Mobilversjonen+av+l%C3%B8peappen&expires_in=366&contents=write`;
+}
+async function start(tving) {
+  if (!oppsett.token) return visOppsett();
+  $("#oppsett").classList.add("skjult"); $("#hoved").classList.remove("skjult"); $("#bunn").classList.remove("skjult");
+  try {
+    await Promise.all([hentListe(), hentStatus()]);
+    if (tving) for (const k of Object.keys(localStorage)) if (k.startsWith("lopeapp_fil_")) localStorage.removeItem(k);
+    tilstand.filer = {};
+    await tegn();
+  } catch (e) {
+    if (e.status === 401 || e.status === 403 || e.status === 404) visOppsett(`GitHub godtok ikke nøkkelen (${e.status}). Sjekk at den har tilgang til lopeapp med Contents: Read and write.`);
+    else toast(`Fikk ikke kontakt med GitHub: ${e.message}`, 6000);
+  }
+}
+$("#lagre-token").addEventListener("click", () => {
+  const t = $("#token").value.trim(); if (!t) return;
+  localStorage.setItem("lopeapp_token", t); localStorage.setItem("lopeapp_repo", $("#repo").value.trim() || "bjoroyaleksander-hub/lopeapp");
+  start(true);
+});
+$("#meny").addEventListener("click", () => {
+  const lukk = ark(el("h2", {}, "Innstillinger"), el("div", { class:"dempet" }, `Koblet til ${oppsett.repo}.`),
+    el("div", { class:"knapper" }, el("button", { onclick: () => { lukk(); localStorage.removeItem("lopeapp_token"); visOppsett(); } }, "Bytt nøkkel"), el("button", { onclick: () => lukk() }, "Lukk")));
+});
+$("#oppdater").addEventListener("click", () => start(true));
+$("#forrige").addEventListener("click", () => { tilstand.visUke = leggTil(tilstand.visUke, -7); tegn(); });
+$("#neste").addEventListener("click", () => { tilstand.visUke = leggTil(tilstand.visUke, 7); tegn(); });
+$("#ny").addEventListener("click", () => nyOkt());
+document.addEventListener("visibilitychange", () => { if (!document.hidden && oppsett.token) start(false); });
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+start(false);
+</script>
+</body>
+</html>
