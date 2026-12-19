@@ -59,7 +59,7 @@ let modus = "tegn";
 let historikk = [];
 let ko = Promise.resolve();
 const brouterCache = new Map();
-let rundtur = { start: null, retning: -1, siste: null };
+let rundtur = { start: null, retning: -1, siste: null, bakker: localStorage.getItem("ruter_bakker") || "middels" };
 
 function snapshot() { historikk.push(JSON.stringify({ punkter: rute.punkter, segmenter: rute.segmenter })); if (historikk.length > 60) historikk.shift(); }
 function angre() {
@@ -71,16 +71,27 @@ const iKo = (fn) => (ko = ko.then(fn).catch((e) => { console.error(e); toast(e.m
 // ---------- Ruting ----------
 let ventTeller = 0;
 function vent(paa) { ventTeller += paa ? 1 : -1; $("#vent").classList.toggle("skjult", ventTeller <= 0); }
-async function brouter(a, b, p) {
+const brouter = (a, b, p) => brouterVia([a, b], p);
+async function brouterVia(punkter, p) {
   const n = (x) => `${x[1].toFixed(6)},${x[0].toFixed(6)}`;
-  const nokkel = `${p}|${n(a)}|${n(b)}`;
+  const lonlats = punkter.map(n).join("|");
+  const nokkel = `${p}|${lonlats}`;
   if (brouterCache.has(nokkel)) return brouterCache.get(nokkel);
   vent(true);
   try {
-    const r = await fetch(`${BROUTER}?lonlats=${n(a)}|${n(b)}&profile=${p}&alternativeidx=0&format=geojson`);
-    const tekst = await r.text();
+    let r, tekst;
+    for (let forsok = 0; ; forsok++) { // den gratis rutetjenesten ber oss vente når den har mye å gjøre
+      r = await fetch(`${BROUTER}?lonlats=${lonlats}&profile=${p}&alternativeidx=0&format=geojson`, { signal: AbortSignal.timeout(25000) });
+      tekst = await r.text();
+      if (r.ok || forsok >= 3 || !/retry later|watchdog|overload|busy/i.test(tekst)) break;
+      await new Promise((ok) => setTimeout(ok, 1200 * (forsok + 1)));
+    }
     if (!r.ok) throw new Error(tekst.trim().slice(0, 140) || `Ruting feilet (${r.status})`);
-    const coords = JSON.parse(tekst).features[0].geometry.coordinates.map(([lng, lat, ele]) => [lat, lng, ele ?? null]);
+    const f = JSON.parse(tekst).features[0];
+    const coords = f.geometry.coordinates.map(([lng, lat, ele]) => [lat, lng, ele ?? null]);
+    coords.brouterOpp = Number(f.properties?.["filtered ascend"]);
+    const meld = f.properties?.messages || [], kol = (meld[0] || []).indexOf("WayTags");
+    coords.ferje = kol >= 0 && meld.slice(1).some((m) => /route=ferry/.test(m[kol] || ""));
     brouterCache.set(nokkel, coords);
     return coords;
   } finally { vent(false); }
@@ -152,46 +163,121 @@ function settFastRute(coords, navn) {
 }
 
 // ---------- Rundtur ----------
+// Prøver flere varianter (retning og størrelse), fjerner blindveier (ut og inn samme vei til et punkt som havnet
+// i vann eller skog), og velger runden med riktigst lengde og minst frem og tilbake på samme vei.
+function tilMeter(c) { const k = Math.cos(c[0][0] * RAD); return c.map((x) => [x[1] * 111320 * k, x[0] * 111320]); }
+function fjernBlindveier(coords) {
+  let c = coords.slice();
+  for (let runde = 0; runde < 40; runde++) {
+    const m = tilMeter(c), celle = 10, grid = new Map();
+    const d = [0]; for (let i = 1; i < m.length; i++) d.push(d[i - 1] + Math.hypot(m[i][0] - m[i - 1][0], m[i][1] - m[i - 1][1]));
+    const total = d.at(-1);
+    let kutt = null;
+    for (let j = 0; j < m.length && !kutt; j++) {
+      const cx = Math.floor(m[j][0] / celle), cy = Math.floor(m[j][1] / celle);
+      for (let dx = -1; dx <= 1 && !kutt; dx++) for (let dy = -1; dy <= 1 && !kutt; dy++) {
+        const i = grid.get(`${cx + dx},${cy + dy}`);
+        if (i == null || j - i < 4) continue;
+        const L = d[j] - d[i];
+        if (L < 30 || L > total * 0.45) continue;
+        let A = 0; for (let k = i; k < j; k++) A += m[k][0] * m[k + 1][1] - m[k + 1][0] * m[k][1];
+        A += m[j][0] * m[i][1] - m[i][0] * m[j][1];
+        if (Math.abs(A / 2) < L * 6) kutt = [i, j];
+      }
+      const k = `${cx},${cy}`; if (!grid.has(k)) grid.set(k, j);
+    }
+    if (!kutt) break;
+    c.splice(kutt[0] + 1, kutt[1] - kutt[0]);
+  }
+  return c;
+}
+function dobbeltAndel(coords) { // andel av lengden som går på vei du allerede har løpt
+  const m = tilMeter(coords), celle = 15, sett = new Map();
+  let dobbel = 0, total = 0;
+  for (let i = 1; i < m.length; i++) {
+    const s = Math.hypot(m[i][0] - m[i - 1][0], m[i][1] - m[i - 1][1]); total += s;
+    const k = `${Math.floor(m[i][0] / celle)},${Math.floor(m[i][1] / celle)}`;
+    if (sett.has(k) && i - sett.get(k) > 8) dobbel += s;
+    if (!sett.has(k)) sett.set(k, i);
+  }
+  return total ? dobbel / total : 0;
+}
+function stigning(h, terskel = 3) {
+  let opp = 0, ned = 0, ref = h[0];
+  for (const v of h) { if (v == null) continue; if (ref == null) ref = v; if (v - ref >= terskel) { opp += v - ref; ref = v; } else if (ref - v >= terskel) { ned += ref - v; ref = v; } }
+  return { opp, ned };
+}
+const BAKKER = { lite: { maal: 10, vekt: 0.8 }, middels: { maal: 25, vekt: 0.5 }, mye: { maal: 1e9, vekt: 0 } };
+function poeng(k, maal) {
+  const b = BAKKER[rundtur.bakker] || BAKKER.middels;
+  const perKm = k.opp / (k.lengde / 1000);
+  let p = Math.abs(k.lengde - maal) / maal + 2.5 * k.dobbel + (k.lengde < 0.7 * maal ? 1 : 0) + (k.ferje ? 5 : 0) + (k.hopp > 300 ? 2 : 0);
+  if (rundtur.bakker === "mye") p += 0.4 * Math.max(0, (30 - perKm) / 30);
+  else p += b.vekt * Math.min(2, Math.max(0, (perKm - b.maal) / b.maal));
+  return p;
+}
+let rundturForsok = 0;
 async function lagRundtur(nyVariant) {
   const start = rundtur.start || rute.punkter[0];
   if (!start) { toast("Trykk i kartet der du vil starte, eller bruk ◎."); return; }
   const maal = Math.max(1, parseFloat(String($("#rt-km").value).replace(",", ".")) || 10) * 1000;
-  let retning = rundtur.retning >= 0 ? rundtur.retning : Math.random() * 360;
-  if (nyVariant && rundtur.retning >= 0) retning += (Math.random() - 0.5) * 70;
-  const p = profil === "rett" ? "hiking-mountain" : profil;
-  let r = maal / (2 * Math.PI) / 1.3;
-  let best = null;
-  for (let forsok = 0; forsok < 3; forsok++) {
+  const p0 = profil === "rett" ? "hiking-mountain" : profil;
+  const profilFor = (i) => (rundtur.bakker === "lite" && i % 2 ? "trekking" : p0);
+  rundturForsok = nyVariant ? rundturForsok + 1 : 0;
+  const forskyv = nyVariant ? Math.random() * 360 : 0;
+  const retninger = rundtur.retning >= 0
+    ? [0, -35, 35].map((x) => rundtur.retning + x + (nyVariant ? (Math.random() - 0.5) * 50 : 0))
+    : [0, 60, 120, 180, 240, 300].map((x) => x + forskyv);
+  const prov = async (retning, r, form, p) => {
     const sentrum = flytt(start, r, retning);
-    const vinkler = [90, 180, 270].map((v) => retning + 180 + v + (nyVariant ? (Math.random() - 0.5) * 40 : 0));
-    let punkter = vinkler.map((v) => flytt(sentrum, r * (nyVariant ? 0.85 + Math.random() * 0.3 : 1), v));
-    const segmenter = [];
-    const alle = [start];
-    let ok = true;
-    for (let i = 0; i < punkter.length && ok; i++) {
-      let q = punkter[i], seg = null;
-      for (let k = 0; k < 3 && !seg; k++) {
-        try { seg = { modus: "følg", profil: p, coords: await brouter(alle.at(-1), q, p) }; }
-        catch { q = [q[0] + (sentrum[0] - q[0]) * 0.4, q[1] + (sentrum[1] - q[1]) * 0.4]; }
-      }
-      if (!seg) { ok = false; break; }
-      alle.push(q); segmenter.push(seg);
+    const vinkler = form === 3 ? [100, 180, 260] : [70, 140, 220, 290];
+    const via = [start, ...vinkler.map((v) => flytt(sentrum, r * (nyVariant ? 0.9 + Math.random() * 0.2 : 1), retning + 180 + v)), start];
+    try {
+      const ra = await brouterVia(via, p);
+      const coords = fjernBlindveier(ra);
+      const lengde = lengdeAv(coords);
+      let hopp = 0; for (let i = 1; i < coords.length; i++) hopp = Math.max(hopp, avstand(coords[i - 1], coords[i]));
+      return { retning, r, form, p, coords, lengde, hopp, ferje: ra.ferje, dobbel: dobbeltAndel(coords), opp: stigning(coords.map((x) => x[2])).opp, brouterOpp: ra.brouterOpp, poeng: 0 };
+    } catch (e) { (window.rundturFeil ||= []).push(String(e.message || e).slice(0, 80)); return null; }
+  };
+  const r0 = maal / (2 * Math.PI) / 1.35;
+  let ferdig = 0;
+  const kandidater = [];
+  const kjor = async (oppgaver) => {
+    for (let i = 0; i < oppgaver.length; i += 2) {
+      const svar = await Promise.all(oppgaver.slice(i, i + 2).map((f) => f()));
+      ferdig += svar.length; $("#vent").textContent = `Prøver rundturer … ${ferdig}`;
+      for (const k of svar) if (k) { k.poeng = poeng(k, maal); kandidater.push(k); }
     }
-    if (!ok) { r *= 0.7; continue; }
-    try { segmenter.push({ modus: "følg", profil: p, coords: await brouter(alle.at(-1), start, p) }); } catch { r *= 0.7; continue; }
-    alle.push(start);
-    const lengde = segmenter.reduce((s, x) => s + lengdeAv(x.coords), 0);
-    if (!best || Math.abs(lengde - maal) < Math.abs(best.lengde - maal)) best = { lengde, punkter: alle, segmenter };
-    if (Math.abs(lengde - maal) / maal < 0.06) break;
-    r *= Math.min(1.8, Math.max(0.55, maal / lengde));
-  }
+  };
+  try {
+    await kjor(retninger.map((ret, i) => () => prov(ret, r0, i % 2 ? 4 : 3, profilFor(i))));
+    // Juster størrelsen på de to beste så lengden treffer
+    const beste = [...kandidater].sort((a, b) => a.poeng - b.poeng).slice(0, 2);
+    await kjor(beste.map((k) => () => prov(k.retning, k.r * Math.min(1.7, Math.max(0.6, maal / k.lengde)), k.form, k.p)));
+    for (let n = 0; n < 2; n++) { // finjuster lengden på den beste
+      const k = [...kandidater].sort((a, b) => a.poeng - b.poeng)[0];
+      if (!k || Math.abs(k.lengde - maal) / maal <= 0.05) break;
+      await kjor([() => prov(k.retning, k.r * Math.min(1.5, Math.max(0.7, maal / k.lengde)), k.form, k.p)]);
+    }
+  } finally { $("#vent").textContent = "Finner veien …"; }
+  const best = kandidater.sort((a, b) => a.poeng - b.poeng)[0];
+  window.sisteRundtur = best && { km: best.lengde / 1000, dobbel: best.dobbel, kandidater: kandidater.length, opp: best.opp, brouterOpp: best.brouterOpp, opp5: stigning(best.coords.map((x) => x[2]), 5).opp, profil: best.p, hopp: Math.round(best.hopp), ferje: best.ferje, feil: window.rundturFeil || [] };
   if (!best) { toast("Klarte ikke å lage en rundtur her. Prøv et annet startpunkt eller en annen retning."); return; }
+  // Del ruten i fire biter med dragbare punkter
+  const c = best.coords, d = [0];
+  for (let i = 1; i < c.length; i++) d.push(d[i - 1] + avstand(c[i - 1], c[i]));
+  const kutt = [0, ...[0.25, 0.5, 0.75].map((f) => d.findIndex((v) => v >= f * best.lengde)), c.length - 1];
   snapshot();
-  Object.assign(rute, { id: null, navn: `Rundtur ${komma(best.lengde / 1000)} km`, punkter: best.punkter, segmenter: best.segmenter });
+  Object.assign(rute, { id: null, navn: `Rundtur ${komma(best.lengde / 1000)} km`,
+    punkter: kutt.map((i) => [c[i][0], c[i][1]]),
+    segmenter: kutt.slice(1).map((j, n) => ({ modus: "følg", profil: best.p, coords: c.slice(kutt[n], j + 1) })) });
   rundtur.siste = true; $("#ny-variant").disabled = false;
   tegnRute();
   settArk(true);
-  passInn(best.segmenter.flatMap((s) => s.coords.map((c) => [c[0], c[1]])));
+  passInn(c.map((x) => [x[0], x[1]]));
+  if (best.dobbel > 0.15) toast(`Beste runde her har ${Math.round(best.dobbel * 100)} % på samme vei. Prøv «Ny variant» eller en annen retning.`, 5000);
+  else if (Math.abs(best.lengde - maal) / maal > 0.07) toast(`Beste runde her ble ${komma(best.lengde / 1000)} km (du ba om ${komma(maal / 1000)}). Trykk «Ny variant» for flere forslag, eller dra i et punkt.`, 5000);
 }
 function lengdeAv(coords) { let m = 0; for (let i = 1; i < coords.length; i++) m += avstand(coords[i - 1], coords[i]); return m; }
 function oppdaterRundturStart() {
@@ -630,7 +716,15 @@ function settModus(m) {
   $("#hjelp").textContent = modus === "rundtur" ? "Velg startpunkt i kartet (eller ◎), lengde og retning, og trykk «Lag rundtur». Du kan dra punktene etterpå." : "Trykk i kartet for å sette punkter. Ruten følger stier og veier. Dra et punkt for å flytte det, trykk på det for å fjerne det.";
   oppdaterRundturStart();
 }
-$$("#rt-retning button").forEach((b) => b.addEventListener("click", () => { rundtur.retning = Number(b.dataset.r); $$("#rt-retning button").forEach((x) => x.classList.toggle("valgt", x === b)); }));
+$$("#rt-bakker button").forEach((b) => {
+  b.classList.toggle("valgt", b.dataset.b === rundtur.bakker);
+  b.addEventListener("click", () => { rundtur.bakker = b.dataset.b; localStorage.setItem("ruter_bakker", rundtur.bakker); $$("#rt-bakker button").forEach((x) => x.classList.toggle("valgt", x === b)); });
+});
+$$("#rt-retning button").forEach((b) => b.addEventListener("click", () => { rundtur.retning = Number(b.dataset.r); $$("#rt-bakker button").forEach((b) => {
+  b.classList.toggle("valgt", b.dataset.b === rundtur.bakker);
+  b.addEventListener("click", () => { rundtur.bakker = b.dataset.b; localStorage.setItem("ruter_bakker", rundtur.bakker); $$("#rt-bakker button").forEach((x) => x.classList.toggle("valgt", x === b)); });
+});
+$$("#rt-retning button").forEach((x) => x.classList.toggle("valgt", x === b)); }));
 $("#profilvalg").value = profil;
 $("#profilvalg").addEventListener("change", () => { profil = $("#profilvalg").value; localStorage.setItem("ruter_profil", profil); });
 $("#mer").addEventListener("click", () => { settArk(false); $("#mer-valg").classList.toggle("skjult"); });
