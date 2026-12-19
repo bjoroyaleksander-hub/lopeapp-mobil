@@ -1,3 +1,188 @@
-<!DOCTYPE html><html lang="nb"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Ruter</title>
-<style>body{font:16px system-ui,-apple-system,sans-serif;background:#f4f5f7;color:#14161c;margin:0;display:flex;align-items:center;justify-content:center;min-height:100vh;text-align:center;padding:20px}a{color:#2f6bff;font-weight:600}</style></head>
-<body><div><h2>Ruteplanleggeren kommer snart</h2><p>Den er under arbeid.</p><p><a href="./">‹ Tilbake</a></p></div></body></html>
+<!doctype html>
+<html lang="no">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#f2541b">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<title>Ruter – Løping</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="ikon.svg">
+<link rel="apple-touch-icon" href="ikon-180.png">
+<link rel="stylesheet" href="vendor/leaflet/leaflet.css">
+<style>
+:root { --bg:#f3f3f1; --kort:#fff; --tekst:#242428; --dempet:#6d6d78; --linje:#e4e4e1; --hoved:#f2541b; --hoved-mork:#c93f0c; --ok:#1f8a4c; --fare:#c0262d; --blaa:#2f6fb3; --rute:#f2541b; }
+* { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+html, body { height:100%; }
+body { margin:0; font:15px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif; background:var(--bg); color:var(--tekst); overflow:hidden; }
+.skjult { display:none !important; }
+button { font:inherit; font-weight:600; border:1px solid #cfcfcb; background:var(--kort); color:var(--tekst); border-radius:20px; padding:8px 14px; cursor:pointer; white-space:nowrap; }
+button.hoved { background:var(--hoved); border-color:var(--hoved); color:#fff; }
+button.fare { color:var(--fare); }
+button:disabled { opacity:.45; cursor:default; }
+button.valgt { background:var(--tekst); color:#fff; border-color:var(--tekst); }
+input, select { font:inherit; padding:8px 10px; border:1px solid var(--linje); border-radius:10px; background:#fff; color:var(--tekst); }
+label { font-size:12px; color:var(--dempet); display:block; margin:10px 0 3px; }
+
+#kart { position:fixed; inset:0; z-index:1; background:#e8e6e0; }
+.topp { position:fixed; z-index:10; top:calc(8px + env(safe-area-inset-top)); left:8px; right:8px; display:flex; gap:6px; align-items:center; }
+.topp a.tilbake { flex:none; width:40px; height:40px; border-radius:50%; background:var(--kort); display:grid; place-items:center; text-decoration:none; color:var(--tekst); font-size:22px; box-shadow:0 2px 8px rgba(0,0,0,.18); }
+.sok { flex:1; position:relative; }
+.sok input { width:100%; height:40px; border-radius:20px; border:none; padding:0 14px; box-shadow:0 2px 8px rgba(0,0,0,.18); }
+.sok ul { position:absolute; top:44px; left:0; right:0; margin:0; padding:4px 0; list-style:none; background:var(--kort); border-radius:12px; box-shadow:0 4px 16px rgba(0,0,0,.2); max-height:50vh; overflow:auto; }
+.sok li { padding:9px 14px; cursor:pointer; } .sok li small { color:var(--dempet); display:block; font-size:12px; }
+.sok li:hover { background:#f6f6f3; }
+.kartknapper { position:fixed; z-index:10; right:8px; top:calc(58px + env(safe-area-inset-top)); display:flex; flex-direction:column; gap:6px; }
+.kartknapper button { width:40px; height:40px; padding:0; border-radius:50%; border:none; box-shadow:0 2px 8px rgba(0,0,0,.18); font-size:18px; }
+.kartknapper button.paa { background:var(--hoved); color:#fff; }
+.lagmeny { position:fixed; z-index:11; right:56px; top:calc(58px + env(safe-area-inset-top)); background:var(--kort); border-radius:12px; box-shadow:0 4px 16px rgba(0,0,0,.2); padding:6px; display:flex; flex-direction:column; gap:4px; }
+.lagmeny button { border:none; text-align:left; border-radius:8px; }
+
+.ark { position:fixed; z-index:12; left:0; right:0; bottom:0; background:var(--kort); border-radius:18px 18px 0 0; box-shadow:0 -4px 20px rgba(0,0,0,.15); max-width:720px; margin:0 auto; padding:0 14px calc(12px + env(safe-area-inset-bottom)); max-height:72vh; display:flex; flex-direction:column; transition:max-height .2s; }
+.ark.liten .faner { display:none; }
+.grep { width:44px; height:5px; border-radius:3px; background:#d6d6d1; margin:8px auto 6px; flex:none; cursor:pointer; }
+.faner { display:flex; gap:6px; flex:none; margin-bottom:8px; }
+.faner button { flex:1; border:none; background:#efefec; font-size:14px; padding:7px 6px; }
+.faner button.valgt { background:var(--tekst); color:#fff; }
+.innhold { overflow:auto; flex:1; min-height:0; padding-bottom:4px; }
+.tall { display:flex; gap:4px; justify-content:space-between; }
+.tall div { flex:1; text-align:center; }
+.tall b { display:block; font-size:20px; line-height:1.15; } .tall small { color:var(--dempet); font-size:11px; text-transform:uppercase; letter-spacing:.04em; }
+.rad { display:flex; gap:6px; flex-wrap:wrap; align-items:center; margin-top:8px; }
+.rad > * { flex:1 1 auto; }
+.rad.stram > * { flex:0 0 auto; }
+.verktoy button { flex:1 1 0; padding:8px 6px; }
+.verktoy #hjem { flex:2 1 0; }
+.ark.liten #fane-planlegg > :not(.tall):not(#send-rad) { display:none !important; }
+.segment { display:flex; background:#efefec; border-radius:20px; padding:3px; gap:2px; }
+.segment button { flex:1; border:none; background:transparent; padding:6px 8px; font-size:13px; }
+.segment button.valgt { background:var(--kort); color:var(--tekst); box-shadow:0 1px 3px rgba(0,0,0,.15); }
+.hint { font-size:13px; color:var(--dempet); margin:6px 0 0; }
+.feil { color:var(--fare); font-size:13px; margin-top:6px; }
+#profil { width:100%; height:80px; display:block; margin-top:8px; touch-action:none; }
+.liste { list-style:none; margin:4px 0 0; padding:0; }
+.liste li { display:flex; gap:10px; align-items:center; padding:10px 4px; border-bottom:1px solid var(--linje); cursor:pointer; }
+.liste li .info { flex:1; min-width:0; }
+.liste li .navn { font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.liste li .under { font-size:12px; color:var(--dempet); }
+.merke { font-size:11px; font-weight:700; padding:2px 7px; border-radius:10px; background:#eef0f3; color:var(--dempet); white-space:nowrap; }
+.merke.ok { background:#e3f4ea; color:var(--ok); } .merke.venter { background:#fff1dc; color:#9a5b00; } .merke.feil { background:#fde8e8; color:var(--fare); }
+.toast { position:fixed; left:50%; transform:translateX(-50%); top:calc(60px + env(safe-area-inset-top)); background:#242428; color:#fff; padding:9px 16px; border-radius:20px; font-size:14px; z-index:30; max-width:90vw; text-align:center; }
+.vent { position:fixed; z-index:9; left:50%; top:calc(60px + env(safe-area-inset-top)); transform:translateX(-50%); background:rgba(36,36,40,.85); color:#fff; font-size:13px; padding:6px 12px; border-radius:14px; }
+.punkt { width:16px; height:16px; border-radius:50%; background:#fff; border:3px solid var(--rute); box-shadow:0 1px 3px rgba(0,0,0,.4); }
+.punkt.start { border-color:var(--ok); width:20px; height:20px; }
+.punkt.slutt { border-color:#242428; width:20px; height:20px; }
+.km-merke { background:rgba(255,255,255,.92); border:1px solid var(--rute); border-radius:9px; font-size:10px; font-weight:700; color:var(--hoved-mork); text-align:center; line-height:14px; }
+.leaflet-control-attribution { font-size:10px; }
+.dialog { position:fixed; inset:0; z-index:40; background:rgba(20,20,25,.45); display:flex; align-items:center; justify-content:center; padding:16px; }
+.dialog > div { background:var(--kort); border-radius:16px; padding:18px; max-width:420px; width:100%; }
+.dialog h2 { margin:0 0 8px; font-size:18px; }
+.dialog input { width:100%; }
+.dialog .rad button { flex:1; }
+</style>
+</head>
+<body>
+<div id="kart"></div>
+
+<div class="topp">
+  <a class="tilbake" href="./" aria-label="Tilbake">‹</a>
+  <div class="sok"><input id="sok" type="search" placeholder="Søk etter sted …" autocomplete="off"><ul id="treff" class="skjult"></ul></div>
+</div>
+<div class="kartknapper">
+  <button id="knapp-lag" title="Kartlag" aria-label="Kartlag">◧</button>
+  <button id="knapp-spor" title="Mine spor (varmekart)" aria-label="Mine spor">🔥</button>
+  <button id="knapp-meg" title="Min posisjon" aria-label="Min posisjon">◎</button>
+</div>
+<div id="lagmeny" class="lagmeny skjult"></div>
+<div id="vent" class="vent skjult">Finner veien …</div>
+
+<section id="ark" class="ark">
+  <div class="grep" id="grep"></div>
+  <div class="faner">
+    <button data-fane="planlegg" class="valgt">Planlegg</button>
+    <button data-fane="ruter">Mine ruter</button>
+    <button data-fane="hent">Hent</button>
+  </div>
+  <div class="innhold">
+    <!-- Planlegg -->
+    <div id="fane-planlegg">
+      <div class="tall">
+        <div><b id="t-km">0,0</b><small>km</small></div>
+        <div><b id="t-opp">0</b><small>m opp</small></div>
+        <div><b id="t-ned">0</b><small>m ned</small></div>
+        <div><b id="t-tid">–</b><small id="t-tid-navn">tid</small></div>
+      </div>
+      <svg id="profil" class="skjult"></svg>
+      <div class="rad">
+        <div class="segment" id="modus" style="flex:1 1 55%">
+          <button data-modus="tegn" class="valgt">Punkter</button>
+          <button data-modus="rundtur">Rundtur</button>
+        </div>
+        <select id="profilvalg" aria-label="Underlag" style="flex:1 1 35%">
+          <option value="hiking-mountain">Sti og vei</option>
+          <option value="trekking">Helst vei</option>
+          <option value="rett">Rett linje</option>
+        </select>
+      </div>
+      <div id="rundtur-valg" class="skjult">
+        <div class="rad stram">
+          <input id="rt-km" type="number" inputmode="decimal" min="1" max="60" step="0.5" value="10" style="width:76px">
+          <span>km fra</span>
+          <span id="rt-start" class="hint" style="margin:0">trykk i kartet for start</span>
+        </div>
+        <div class="rad">
+          <div class="segment" id="rt-retning">
+            <button data-r="-1" class="valgt">Hvor som helst</button><button data-r="0">N</button><button data-r="90">Ø</button><button data-r="180">S</button><button data-r="270">V</button>
+          </div>
+        </div>
+        <div class="rad"><button class="hoved" id="lag-rundtur">Lag rundtur</button><button id="ny-variant" disabled>↻ Ny variant</button></div>
+        <p class="hint" id="dagens-okt"></p>
+      </div>
+      <div class="rad verktoy">
+        <button id="angre" disabled title="Angre">↶</button>
+        <button id="hjem" disabled title="Tilbake til start">⟲ Til start</button>
+        <button id="snu" disabled title="Snu retning">⇄</button>
+        <button id="tom" class="fare" disabled title="Tøm">✕</button>
+        <button id="mer" title="Mer">⋯</button>
+      </div>
+      <div id="mer-valg" class="skjult">
+        <div class="rad stram">
+          <label style="margin:0">Tempo på flatt</label>
+          <input id="tempo" value="5:00" style="width:70px" inputmode="numeric"><span class="hint" style="margin:0">/km (+1 km per 100 høydemeter)</span>
+        </div>
+        <div class="rad">
+          <button id="lagre" disabled>Lagre uten å sende</button>
+          <button id="gpx-ut" disabled>Last ned GPX</button>
+        </div>
+      </div>
+      <div class="rad" id="send-rad">
+        <button class="hoved" id="send" disabled>⌚ Send til klokken</button>
+      </div>
+      <p class="hint" id="klokke-hjelp">Kommer ikke løypa på klokken etter synk? Åpne Garmin Connect-appen → Mer → Trening og planlegging → Løyper, velg løypa, trykk ⋯ og «Send til enhet». Med wifi på klokken går det ofte av seg selv mens den lader.</p>
+      <p class="hint" id="hjelp">Trykk i kartet for å sette punkter. Ruten følger stier og veier. Dra et punkt for å flytte det, trykk på det for å fjerne det.</p>
+    </div>
+
+    <!-- Mine ruter -->
+    <div id="fane-ruter" class="skjult">
+      <p class="hint" id="ruter-status">Henter …</p>
+      <ul class="liste" id="ruter-liste"></ul>
+    </div>
+
+    <!-- Hent -->
+    <div id="fane-hent" class="skjult">
+      <p class="hint">Hent en rute du har fra før, og send den til klokken eller bygg videre på den.</p>
+      <div class="rad"><button id="gpx-inn">Åpne GPX-fil …</button><input id="gpx-fil" type="file" accept=".gpx,application/gpx+xml" class="skjult"></div>
+      <h4 style="margin:14px 0 2px">Ruter fra Strava</h4>
+      <ul class="liste" id="strava-ruter"><li class="hint">Henter …</li></ul>
+      <h4 style="margin:14px 0 2px">Gjenta en tur</h4>
+      <p class="hint" style="margin-top:0">Slå på 🔥 og trykk på et spor i kartet, eller velg en av de siste turene:</p>
+      <ul class="liste" id="siste-turer"></ul>
+    </div>
+  </div>
+</section>
+
+<script src="vendor/leaflet/leaflet.js"></script>
+<script src="ruter.js"></script>
+</body>
+</html>
