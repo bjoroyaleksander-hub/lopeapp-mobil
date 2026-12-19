@@ -403,7 +403,7 @@ function tegnProfil(b) {
   const svg = $("#profil");
   if (!b.h || b.m < 50) { svg.classList.add("skjult"); return; }
   svg.classList.remove("skjult");
-  const B = svg.clientWidth || 340, H = 80, ml = 34, mb = 16, mt = 6;
+  const B = svg.clientWidth || 340, H = svg.clientHeight || 80, ml = 34, mb = 16, mt = 6;
   svg.setAttribute("viewBox", `0 0 ${B} ${H}`);
   let lav = Math.min(...b.h), hoy = Math.max(...b.h);
   if (hoy - lav < 40) { const midt = (hoy + lav) / 2; lav = midt - 20; hoy = midt + 20; }
@@ -690,10 +690,14 @@ function velgFane(f) {
   if (f === "hent") visHent();
 }
 $$(".faner button").forEach((b) => b.addEventListener("click", () => velgFane(b.dataset.fane)));
+const brei = matchMedia("(min-width: 900px)");
 function settArk(liten) {
+  if (brei.matches) liten = false; // på PC er panelet en fast sidekolonne
   $("#ark").classList.toggle("liten", liten);
   $("#grep-tekst").textContent = liten ? "Vis mer ▴" : "Vis mindre ▾";
 }
+brei.addEventListener("change", () => brei.matches && settArk(false));
+if (brei.matches) settArk(false);
 { // trykk eller dra i håndtaket for å vise mer eller mindre
   let y0 = null;
   const g = $("#grep");
@@ -759,5 +763,14 @@ $("#knapp-meg").addEventListener("click", finnMeg);
 window.addEventListener("resize", () => sisteBeregning && tegnProfil(sisteBeregning));
 
 tegnRute();
-if (localStorage.getItem("ruter_spor")) visSpor(true).catch(() => {});
-dagensOkt().catch(() => {});
+(async () => {
+  if (new URLSearchParams(location.search).has("pc")) { // inne i PC-appen: bruk GitHub-tilgangen derfra
+    document.body.classList.add("pc");
+    try {
+      const g = await (await fetch("/api/ruter/github")).json();
+      if (g.token) { localStorage.setItem("lopeapp_token", g.token); localStorage.setItem("lopeapp_repo", g.repo); }
+    } catch { /* appen kjører uten GitHub */ }
+  }
+  if (localStorage.getItem("ruter_spor")) visSpor(true).catch(() => {});
+  dagensOkt().catch(() => {});
+})();

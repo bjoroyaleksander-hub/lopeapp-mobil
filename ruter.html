@@ -91,6 +91,20 @@ button:active:not(:disabled) { transform:scale(.96); }
 .dialog h2 { margin:0 0 8px; font-size:18px; }
 .dialog input { width:100%; }
 .dialog .rad button { flex:1; }
+body.pc .topp a.tilbake { display:none; }
+/* Stor skjerm (PC): panelet blir en sidekolonne til venstre, og kartet fyller resten */
+@media (min-width: 900px) {
+  .ark, .ark.liten { top:12px; bottom:12px; left:12px; right:auto; width:380px; max-height:none; margin:0; border-radius:16px; padding:0 16px 14px; box-shadow:0 4px 24px rgba(0,0,0,.18); }
+  .grep-felt { display:none; }
+  .faner { margin-top:14px; }
+  .topp { left:404px; right:12px; top:12px; }
+  .topp .sok { max-width:460px; }
+  .kartknapper { top:62px; right:12px; }
+  .lagmeny { top:62px; right:66px; }
+  .verktoy { left:404px; bottom:20px !important; flex-direction:row; }
+  .toast, .vent { left:calc(50% + 196px); }
+  #profil { height:110px; }
+}
 </style>
 </head>
 <body>
