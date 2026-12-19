@@ -190,6 +190,7 @@ async function lagRundtur(nyVariant) {
   Object.assign(rute, { id: null, navn: `Rundtur ${komma(best.lengde / 1000)} km`, punkter: best.punkter, segmenter: best.segmenter });
   rundtur.siste = true; $("#ny-variant").disabled = false;
   tegnRute();
+  settArk(true);
   passInn(best.segmenter.flatMap((s) => s.coords.map((c) => [c[0], c[1]])));
 }
 function lengdeAv(coords) { let m = 0; for (let i = 1; i < coords.length; i++) m += avstand(coords[i - 1], coords[i]); return m; }
@@ -233,6 +234,7 @@ const ikon = (kl) => L.divIcon({ className: "", html: `<div class="punkt ${kl}">
 kart.on("click", (e) => {
   $("#treff").classList.add("skjult"); $("#lagmeny").classList.add("skjult");
   const p = [e.latlng.lat, e.latlng.lng];
+  if (modus === "tegn" && !$("#fane-planlegg").classList.contains("skjult")) settArk(true);
   if (modus === "rundtur" && !rute.punkter.length) { rundtur.start = p; oppdaterRundturStart(); return; }
   leggTilPunkt(p);
 });
@@ -594,30 +596,50 @@ function finnMeg() {
 // ---------- Faner og knapper ----------
 function velgFane(f) {
   $$(".faner button").forEach((b) => b.classList.toggle("valgt", b.dataset.fane === f));
-  for (const n of ["planlegg", "ruter", "hent"]) $(`#fane-${n}`).classList.toggle("skjult", n !== f);
-  $("#ark").classList.remove("liten");
+  const panel = f === "rundtur" ? "planlegg" : f;
+  for (const n of ["planlegg", "ruter", "hent"]) $(`#fane-${n}`).classList.toggle("skjult", n !== panel);
+  if (f === "planlegg" || f === "rundtur") settModus(f === "rundtur" ? "rundtur" : "tegn");
+  settArk(f === "planlegg" && $("#ark").classList.contains("liten"));
   if (f === "ruter") visRuter();
   if (f === "hent") visHent();
 }
 $$(".faner button").forEach((b) => b.addEventListener("click", () => velgFane(b.dataset.fane)));
-$("#grep").addEventListener("click", () => $("#ark").classList.toggle("liten"));
-$$("#modus button").forEach((b) => b.addEventListener("click", () => {
-  modus = b.dataset.modus;
-  $$("#modus button").forEach((x) => x.classList.toggle("valgt", x === b));
+function settArk(liten) {
+  $("#ark").classList.toggle("liten", liten);
+  $("#grep-tekst").textContent = liten ? "Vis mer ▴" : "Vis mindre ▾";
+}
+{ // trykk eller dra i håndtaket for å vise mer eller mindre
+  let y0 = null;
+  const g = $("#grep");
+  g.addEventListener("pointerdown", (e) => { y0 = e.clientY; g.setPointerCapture(e.pointerId); });
+  g.addEventListener("pointerup", (e) => {
+    if (y0 == null) return;
+    const dy = e.clientY - y0; y0 = null;
+    settArk(Math.abs(dy) < 8 ? !$("#ark").classList.contains("liten") : dy > 0);
+  });
+}
+new ResizeObserver(() => document.documentElement.style.setProperty("--ark-h", `${$("#ark").getBoundingClientRect().height}px`)).observe($("#ark"));
+function respons(knapp, tekst) {
+  navigator.vibrate?.(12);
+  knapp.classList.remove("blink"); void knapp.offsetWidth; knapp.classList.add("blink");
+  if (tekst) toast(tekst, 2200);
+}
+function settModus(m) {
+  modus = m;
   $("#rundtur-valg").classList.toggle("skjult", modus !== "rundtur");
   $("#hjelp").textContent = modus === "rundtur" ? "Velg startpunkt i kartet (eller ◎), lengde og retning, og trykk «Lag rundtur». Du kan dra punktene etterpå." : "Trykk i kartet for å sette punkter. Ruten følger stier og veier. Dra et punkt for å flytte det, trykk på det for å fjerne det.";
   oppdaterRundturStart();
-}));
+}
 $$("#rt-retning button").forEach((b) => b.addEventListener("click", () => { rundtur.retning = Number(b.dataset.r); $$("#rt-retning button").forEach((x) => x.classList.toggle("valgt", x === b)); }));
 $("#profilvalg").value = profil;
 $("#profilvalg").addEventListener("change", () => { profil = $("#profilvalg").value; localStorage.setItem("ruter_profil", profil); });
-$("#mer").addEventListener("click", () => $("#mer-valg").classList.toggle("skjult"));
+$("#mer").addEventListener("click", () => { settArk(false); $("#mer-valg").classList.toggle("skjult"); });
 $("#lag-rundtur").addEventListener("click", () => iKo(() => lagRundtur(false)));
 $("#ny-variant").addEventListener("click", () => iKo(() => lagRundtur(true)));
-$("#angre").addEventListener("click", () => iKo(async () => angre()));
-$("#hjem").addEventListener("click", () => rute.punkter.length && leggTilPunkt([...rute.punkter[0]]));
-$("#snu").addEventListener("click", () => iKo(async () => snu()));
-$("#tom").addEventListener("click", () => iKo(async () => tom()));
+$("#angre").addEventListener("click", () => { respons($("#angre"), "Angret"); iKo(async () => angre()); });
+$("#hjem").addEventListener("click", () => { if (!rute.punkter.length) return; respons($("#hjem"), "Ruten går tilbake til start"); leggTilPunkt([...rute.punkter[0]]); });
+$("#snu").addEventListener("click", () => { respons($("#snu"), "Ruten er snudd"); iKo(async () => snu()); });
+$("#tom").addEventListener("click", () => { respons($("#tom"), "Ruten er tømt. Trykk Angre for å få den tilbake."); iKo(async () => tom()); });
 $("#send").addEventListener("click", () => lagre(true));
 $("#lagre").addEventListener("click", () => lagre(false));
 $("#tempo").value = localStorage.getItem("ruter_tempo") || "5:00";

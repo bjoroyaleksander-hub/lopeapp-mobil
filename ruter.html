@@ -34,14 +34,26 @@ label { font-size:12px; color:var(--dempet); display:block; margin:10px 0 3px; }
 .sok li { padding:9px 14px; cursor:pointer; } .sok li small { color:var(--dempet); display:block; font-size:12px; }
 .sok li:hover { background:#f6f6f3; }
 .kartknapper { position:fixed; z-index:10; right:8px; top:calc(58px + env(safe-area-inset-top)); display:flex; flex-direction:column; gap:6px; }
-.kartknapper button { width:40px; height:40px; padding:0; border-radius:50%; border:none; box-shadow:0 2px 8px rgba(0,0,0,.18); font-size:18px; }
+.kartknapper button { width:46px; height:46px; padding:0; border-radius:50%; border:none; box-shadow:0 2px 8px rgba(0,0,0,.18); font-size:18px; }
 .kartknapper button.paa { background:var(--hoved); color:#fff; }
 .lagmeny { position:fixed; z-index:11; right:56px; top:calc(58px + env(safe-area-inset-top)); background:var(--kort); border-radius:12px; box-shadow:0 4px 16px rgba(0,0,0,.2); padding:6px; display:flex; flex-direction:column; gap:4px; }
 .lagmeny button { border:none; text-align:left; border-radius:8px; }
 
-.ark { position:fixed; z-index:12; left:0; right:0; bottom:0; background:var(--kort); border-radius:18px 18px 0 0; box-shadow:0 -4px 20px rgba(0,0,0,.15); max-width:720px; margin:0 auto; padding:0 14px calc(12px + env(safe-area-inset-bottom)); max-height:72vh; display:flex; flex-direction:column; transition:max-height .2s; }
-.ark.liten .faner { display:none; }
-.grep { width:44px; height:5px; border-radius:3px; background:#d6d6d1; margin:8px auto 6px; flex:none; cursor:pointer; }
+.ark { position:fixed; z-index:12; left:0; right:0; bottom:0; background:var(--kort); border-radius:18px 18px 0 0; box-shadow:0 -4px 20px rgba(0,0,0,.15); max-width:720px; margin:0 auto; padding:0 14px calc(10px + env(safe-area-inset-bottom)); max-height:58vh; display:flex; flex-direction:column; }
+.ark.liten .faner { margin-bottom:4px; }
+.grep-felt { flex:none; display:flex; flex-direction:column; align-items:center; padding:6px 0 4px; cursor:pointer; touch-action:none; user-select:none; }
+.grep { width:44px; height:5px; border-radius:3px; background:#cfcfca; }
+.grep-felt span { font-size:11px; color:var(--dempet); margin-top:2px; }
+.verktoy { position:fixed; z-index:11; left:10px; bottom:calc(var(--ark-h, 140px) + 12px); display:flex; flex-direction:column; gap:10px; transition:bottom .15s; }
+.verktoy button { width:58px; height:58px; padding:0; border:none; border-radius:16px; background:var(--kort); box-shadow:0 3px 10px rgba(0,0,0,.22); display:flex; flex-direction:column; align-items:center; justify-content:center; gap:1px; transition:transform .08s, background .15s, opacity .15s; }
+.verktoy button span { font-size:22px; line-height:1; }
+.verktoy button small { font-size:10px; font-weight:700; color:var(--dempet); }
+.verktoy button:active:not(:disabled) { transform:scale(.9); background:#ffe7dd; }
+.verktoy button:disabled { opacity:.35; box-shadow:0 1px 4px rgba(0,0,0,.15); }
+.verktoy button.fare span { filter:none; }
+.verktoy button.blink { animation:blink .35s; }
+@keyframes blink { 50% { background:var(--hoved); } }
+button:active:not(:disabled) { transform:scale(.96); }
 .faner { display:flex; gap:6px; flex:none; margin-bottom:8px; }
 .faner button { flex:1; border:none; background:#efefec; font-size:14px; padding:7px 6px; }
 .faner button.valgt { background:var(--tekst); color:#fff; }
@@ -52,9 +64,8 @@ label { font-size:12px; color:var(--dempet); display:block; margin:10px 0 3px; }
 .rad { display:flex; gap:6px; flex-wrap:wrap; align-items:center; margin-top:8px; }
 .rad > * { flex:1 1 auto; }
 .rad.stram > * { flex:0 0 auto; }
-.verktoy button { flex:1 1 0; padding:8px 6px; }
-.verktoy #hjem { flex:2 1 0; }
 .ark.liten #fane-planlegg > :not(.tall):not(#send-rad) { display:none !important; }
+.ark.liten .tall b { font-size:18px; }
 .segment { display:flex; background:#efefec; border-radius:20px; padding:3px; gap:2px; }
 .segment button { flex:1; border:none; background:transparent; padding:6px 8px; font-size:13px; }
 .segment button.valgt { background:var(--kort); color:var(--tekst); box-shadow:0 1px 3px rgba(0,0,0,.15); }
@@ -95,12 +106,19 @@ label { font-size:12px; color:var(--dempet); display:block; margin:10px 0 3px; }
   <button id="knapp-meg" title="Min posisjon" aria-label="Min posisjon">◎</button>
 </div>
 <div id="lagmeny" class="lagmeny skjult"></div>
+<div class="verktoy" id="verktoy">
+  <button id="angre" disabled aria-label="Angre"><span>↶</span><small>Angre</small></button>
+  <button id="hjem" disabled aria-label="Tilbake til start"><span>⟲</span><small>Til start</small></button>
+  <button id="snu" disabled aria-label="Snu retning"><span>⇄</span><small>Snu</small></button>
+  <button id="tom" class="fare" disabled aria-label="Tøm ruten"><span>🗑</span><small>Tøm</small></button>
+</div>
 <div id="vent" class="vent skjult">Finner veien …</div>
 
-<section id="ark" class="ark">
-  <div class="grep" id="grep"></div>
+<section id="ark" class="ark liten">
+  <div class="grep-felt" id="grep"><div class="grep"></div><span id="grep-tekst">Vis mer ▴</span></div>
   <div class="faner">
-    <button data-fane="planlegg" class="valgt">Planlegg</button>
+    <button data-fane="planlegg" class="valgt">Tegn</button>
+    <button data-fane="rundtur">Rundtur</button>
     <button data-fane="ruter">Mine ruter</button>
     <button data-fane="hent">Hent</button>
   </div>
@@ -114,12 +132,8 @@ label { font-size:12px; color:var(--dempet); display:block; margin:10px 0 3px; }
         <div><b id="t-tid">–</b><small id="t-tid-navn">tid</small></div>
       </div>
       <svg id="profil" class="skjult"></svg>
-      <div class="rad">
-        <div class="segment" id="modus" style="flex:1 1 55%">
-          <button data-modus="tegn" class="valgt">Punkter</button>
-          <button data-modus="rundtur">Rundtur</button>
-        </div>
-        <select id="profilvalg" aria-label="Underlag" style="flex:1 1 35%">
+      <div class="rad stram"><label style="margin:0">Underlag</label>
+        <select id="profilvalg" aria-label="Underlag" style="flex:1 1 auto">
           <option value="hiking-mountain">Sti og vei</option>
           <option value="trekking">Helst vei</option>
           <option value="rett">Rett linje</option>
@@ -139,13 +153,7 @@ label { font-size:12px; color:var(--dempet); display:block; margin:10px 0 3px; }
         <div class="rad"><button class="hoved" id="lag-rundtur">Lag rundtur</button><button id="ny-variant" disabled>↻ Ny variant</button></div>
         <p class="hint" id="dagens-okt"></p>
       </div>
-      <div class="rad verktoy">
-        <button id="angre" disabled title="Angre">↶</button>
-        <button id="hjem" disabled title="Tilbake til start">⟲ Til start</button>
-        <button id="snu" disabled title="Snu retning">⇄</button>
-        <button id="tom" class="fare" disabled title="Tøm">✕</button>
-        <button id="mer" title="Mer">⋯</button>
-      </div>
+      <div class="rad"><button id="mer">⋯ Tempo, lagre og GPX</button></div>
       <div id="mer-valg" class="skjult">
         <div class="rad stram">
           <label style="margin:0">Tempo på flatt</label>
