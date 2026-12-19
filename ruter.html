@@ -71,6 +71,18 @@ button:active:not(:disabled) { transform:scale(.96); }
 .segment button.valgt { background:var(--kort); color:var(--tekst); box-shadow:0 1px 3px rgba(0,0,0,.15); }
 .hint { font-size:13px; color:var(--dempet); margin:6px 0 0; }
 .feil { color:var(--fare); font-size:13px; margin-top:6px; }
+#underlag { margin-top:10px; }
+.ul-topp { display:flex; justify-content:space-between; align-items:center; font-size:12px; font-weight:600; color:var(--dempet); text-transform:uppercase; letter-spacing:.04em; margin-bottom:5px; }
+.ul-stolpe { display:flex; gap:2px; height:8px; border-radius:4px; overflow:hidden; background:#eee; }
+.ul-stolpe span { display:block; min-width:3px; }
+.ul-forklaring { display:grid; grid-template-columns:repeat(4,1fr); gap:4px; margin-top:6px; }
+.ul-forklaring > div { text-align:center; }
+.ul-forklaring > div.tom { opacity:.4; }
+.ul-forklaring small { display:flex; align-items:center; justify-content:center; gap:5px; font-size:12px; color:var(--dempet); }
+.ul-forklaring i { width:9px; height:9px; border-radius:2px; display:inline-block; }
+.ul-forklaring b { display:block; font-size:14px; font-weight:700; }
+.ul-bryter { display:inline-flex; align-items:center; gap:5px; font-size:12px; font-weight:500; text-transform:none; letter-spacing:0; color:var(--dempet); margin:0; white-space:nowrap; cursor:pointer; }
+.ul-bryter input { width:auto; margin:0; accent-color:#f2541b; }
 #profil { width:100%; height:80px; display:block; margin-top:8px; touch-action:none; }
 .liste { list-style:none; margin:4px 0 0; padding:0; }
 .liste li { display:flex; gap:10px; align-items:center; padding:10px 4px; border-bottom:1px solid var(--linje); cursor:pointer; }
@@ -145,9 +157,15 @@ body.pc .topp a.tilbake { display:none; }
         <div><b id="t-ned">0</b><small>m ned</small></div>
         <div><b id="t-tid">–</b><small id="t-tid-navn">tid</small></div>
       </div>
+      <div id="underlag" class="skjult">
+        <div class="ul-topp"><span>Underlag</span>
+          <label class="ul-bryter" title="Farg ruten etter underlag"><input type="checkbox" id="ul-vis" checked> Vis på kartet</label></div>
+        <div id="ul-stolpe" class="ul-stolpe"></div>
+        <div id="ul-forklaring" class="ul-forklaring"></div>
+      </div>
       <svg id="profil" class="skjult"></svg>
-      <div class="rad stram"><label style="margin:0">Underlag</label>
-        <select id="profilvalg" aria-label="Underlag" style="flex:1 1 auto">
+      <div class="rad stram"><label style="margin:0">Foretrekk</label>
+        <select id="profilvalg" aria-label="Foretrekk sti eller vei" style="flex:1 1 auto">
           <option value="hiking-mountain">Sti og vei</option>
           <option value="trekking">Helst vei</option>
           <option value="rett">Rett linje</option>

@@ -92,10 +92,50 @@ async function brouterVia(punkter, p) {
     coords.brouterOpp = Number(f.properties?.["filtered ascend"]);
     const meld = f.properties?.messages || [], kol = (meld[0] || []).indexOf("WayTags");
     coords.ferje = kol >= 0 && meld.slice(1).some((m) => /route=ferry/.test(m[kol] || ""));
+    merkUnderlag(coords, meld);
     brouterCache.set(nokkel, coords);
     return coords;
   } finally { vent(false); }
 }
+// ---------- Underlag ----------
+// Hvert punkt får underlaget på strekningen som ender i punktet, som 4. verdi:
+// "a" asfalt/fast dekke, "g" grus, "s" sti, "u" ukjent. Kilden er OSM-taggene BRouter sender med.
+const UNDERLAG = {
+  a: { navn: "Asfalt", farge: "#2f62c9" },
+  g: { navn: "Grus", farge: "#d4860b" },
+  s: { navn: "Sti", farge: "#0f8f45" },
+  u: { navn: "Ukjent", farge: "#8d8f99" },
+};
+const FAST_DEKKE = /^(asphalt|paved|concrete.*|paving_stones.*|sett|cobblestone|unhewn_cobblestone|metal|chipseal|bricks|tartan|rubber)$/;
+const GRUS = /^(gravel|fine_gravel|compacted|pebblestone|unpaved|shells|grass_paver)$/;
+const STI = /^(ground|dirt|earth|grass|mud|sand|rock|stone|wood|woodchips|bark|natural|forest_floor|moss|roots|snow|ice)$/;
+const BILVEI = /^(motorway|trunk|primary|secondary|tertiary)(_link)?$|^(unclassified|residential|living_street|pedestrian|road|busway)$/;
+function underlagFraTagger(t) {
+  const tag = (k) => (t.match(new RegExp(`(?:^| )${k}=([^ ]+)`)) || [])[1];
+  if (tag("route") === "ferry") return "u";
+  const sf = tag("surface"), hw = tag("highway"), tt = tag("tracktype");
+  if (sf) return FAST_DEKKE.test(sf) ? "a" : GRUS.test(sf) ? "g" : STI.test(sf) ? "s" : "u";
+  if (hw === "track" && tt) return tt === "grade1" || tt === "grade2" ? "g" : "s";
+  if (hw && BILVEI.test(hw)) return "a"; // bilveier uten oppgitt dekke er nesten alltid asfalt
+  if (tag("sac_scale") || tag("trail_visibility")) return "s"; // merket som fjellsti
+  return "u";
+}
+function merkUnderlag(coords, meld) {
+  const hode = meld[0] || [], kol = hode.indexOf("WayTags"), kx = hode.indexOf("Longitude"), ky = hode.indexOf("Latitude");
+  if (kol < 0 || kx < 0 || ky < 0) return;
+  const rader = meld.slice(1).map((m) => ({ lng: Number(m[kx]) / 1e6, lat: Number(m[ky]) / 1e6, u: underlagFraTagger(m[kol] || "") }));
+  let j = 0;
+  for (let i = 0; i < coords.length && rader.length; i++) {
+    const r = rader[Math.min(j, rader.length - 1)];
+    coords[i][3] = r.u;
+    if (j < rader.length && Math.abs(coords[i][0] - r.lat) < 2e-6 && Math.abs(coords[i][1] - r.lng) < 2e-6) j++;
+  }
+  if (coords.length) coords[0][3] = coords[1]?.[3] ?? coords[0][3];
+}
+// Snudd rute: underlaget skal fortsatt høre til strekningen det beskriver
+const snuCoords = (c) => c.map((_, k) => { const p = c[c.length - 1 - k].slice(0, 3); const u = c[c.length - k]?.[3]; if (u) p.push(u); return p; });
+let visUnderlag = localStorage.getItem("ruter_underlag") !== "nei";
+
 async function lagSegment(a, b, p = profil) {
   if (p === "rett") return { modus: "rett", profil: p, coords: [[a[0], a[1], null], [b[0], b[1], null]] };
   try {
@@ -144,7 +184,7 @@ function fjernPunkt(i) {
 function snu() {
   snapshot();
   rute.punkter.reverse();
-  rute.segmenter = rute.segmenter.reverse().map((s) => ({ ...s, coords: [...s.coords].reverse() }));
+  rute.segmenter = rute.segmenter.reverse().map((s) => ({ ...s, coords: snuCoords(s.coords) }));
   tegnRute();
 }
 function tom() {
@@ -351,7 +391,9 @@ function beregn() {
     let ref = h[0];
     for (const v of h) { if (v - ref >= 3) { opp += v - ref; ref = v; } else if (ref - v >= 3) { ned += ref - v; ref = v; } }
   }
-  return { c, d, h: kjente.length ? h : null, m: d.at(-1) || 0, opp, ned };
+  const fordeling = { a: 0, g: 0, s: 0, u: 0 };
+  for (let i = 1; i < c.length; i++) fordeling[UNDERLAG[c[i][3]] ? c[i][3] : "u"] += d[i] - d[i - 1];
+  return { c, d, h: kjente.length ? h : null, m: d.at(-1) || 0, opp, ned, fordeling };
 }
 let sisteBeregning = null;
 function tegnRute() {
@@ -360,8 +402,20 @@ function tegnRute() {
   const b = (sisteBeregning = beregn());
   if (b.c.length > 1) {
     const ll = b.c.map((x) => [x[0], x[1]]);
-    L.polyline(ll, { color: "#fff", weight: 8, opacity: 0.9, interactive: false }).addTo(ruteLag);
-    rute.segmenter.forEach((s) => L.polyline(s.coords.map((x) => [x[0], x[1]]), { color: "#f2541b", weight: 4.5, opacity: 1, dashArray: s.modus === "rett" ? "6 7" : null, interactive: false }).addTo(ruteLag));
+    if (visUnderlag) L.polyline(ll, { color: "#14141a", weight: 11, opacity: 0.22, interactive: false }).addTo(ruteLag);
+    L.polyline(ll, { color: "#fff", weight: visUnderlag ? 9 : 8, opacity: visUnderlag ? 1 : 0.9, interactive: false }).addTo(ruteLag);
+    rute.segmenter.forEach((s) => {
+      const ll = s.coords.map((x) => [x[0], x[1]]);
+      if (s.modus === "rett" || !visUnderlag) return L.polyline(ll, { color: "#f2541b", weight: 4.5, opacity: 1, dashArray: s.modus === "rett" ? "6 7" : null, interactive: false }).addTo(ruteLag);
+      // én linje per strekning med samme underlag (punkt k bærer underlaget fra k-1 til k)
+      const u = (k) => (UNDERLAG[s.coords[k]?.[3]] ? s.coords[k][3] : "u");
+      let fra = 0;
+      for (let i = 2; i <= s.coords.length; i++) {
+        if (i < s.coords.length && u(i) === u(fra + 1)) continue;
+        L.polyline(ll.slice(fra, i), { color: UNDERLAG[u(fra + 1)].farge, weight: 5, opacity: 1, interactive: false }).addTo(ruteLag);
+        fra = i - 1;
+      }
+    });
     // km-merker
     if (b.m < 80000) {
       let neste = 1000;
@@ -396,7 +450,21 @@ function tegnRute() {
   $("#hjem").disabled = !har || rundturLukket;
   $("#hjelp").classList.toggle("skjult", n > 2);
   tegnProfil(b);
+  tegnUnderlag(b);
   oppdaterRundturStart();
+}
+
+function tegnUnderlag(b) {
+  const boks = $("#underlag");
+  const kjent = rute.segmenter.some((s) => s.modus !== "rett" && s.coords.some((c) => c[3]));
+  if (b.m < 50 || !kjent) { boks.classList.add("skjult"); return; }
+  boks.classList.remove("skjult");
+  const deler = Object.entries(b.fordeling).filter(([, m]) => m > 0);
+  $("#ul-stolpe").replaceChildren(...deler.map(([k, m]) => el("span", { style: `flex:${m} 1 0;background:${UNDERLAG[k].farge}`, title: `${UNDERLAG[k].navn} ${komma(m / 1000)} km` })));
+  $("#ul-forklaring").replaceChildren(...["a", "g", "s", "u"].map((k) => el("div", { class: b.fordeling[k] > 0 ? "" : "tom" },
+    el("small", {}, el("i", { style: `background:${UNDERLAG[k].farge}` }), UNDERLAG[k].navn),
+    el("b", {}, b.fordeling[k] > 0 ? `${komma(b.fordeling[k] / 1000)} km` : "–"))));
+  $("#ul-vis").checked = visUnderlag;
 }
 
 function tegnProfil(b) {
@@ -432,8 +500,9 @@ function tegnProfil(b) {
     linje.classList.remove("skjult"); tekst.classList.remove("skjult");
     linje.setAttribute("x1", x(d)); linje.setAttribute("x2", x(d));
     const lokal = i > 5 ? ((b.h[i] - b.h[Math.max(0, i - 6)]) / (b.d[i] - b.d[Math.max(0, i - 6)] || 1)) * 100 : 0;
-    tekst.textContent = `${komma(d / 1000)} km · ${Math.round(b.h[i])} m · ${Math.round(lokal)} %`;
-    tekst.setAttribute("x", Math.min(B - 150, Math.max(ml + 2, x(d) + 4)));
+    const ul = UNDERLAG[b.c[i][3]];
+    tekst.textContent = `${komma(d / 1000)} km · ${Math.round(b.h[i])} m · ${Math.round(lokal)} %${ul && ul !== UNDERLAG.u ? ` · ${ul.navn.toLowerCase()}` : ""}`;
+    tekst.setAttribute("x", Math.min(B - 200, Math.max(ml + 2, x(d) + 4)));
     const p = [b.c[i][0], b.c[i][1]];
     if (!profilMarkor) profilMarkor = L.circleMarker(p, { radius: 7, color: "#242428", weight: 3, fillColor: "#fff", fillOpacity: 1 }).addTo(kart);
     else profilMarkor.setLatLng(p);
@@ -481,7 +550,7 @@ async function skrivFil(sti, data, sha, melding) {
 
 // ---------- Lagre og sende ----------
 const slug = (s) => s.toLowerCase().normalize("NFKD").replace(/æ/g, "ae").replace(/ø/g, "o").replace(/å/g, "a").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 50) || "rute";
-const runde = (c) => [Math.round(c[0] * 1e6) / 1e6, Math.round(c[1] * 1e6) / 1e6, c[2] == null ? null : Math.round(c[2] * 10) / 10];
+const runde = (c) => { const r = [Math.round(c[0] * 1e6) / 1e6, Math.round(c[1] * 1e6) / 1e6, c[2] == null ? null : Math.round(c[2] * 10) / 10]; if (c[3]) r.push(c[3]); return r; };
 let ruteFiler = {}; // id -> {sha, data}
 
 function spørNavn(forslag) {
@@ -731,6 +800,7 @@ $$("#rt-retning button").forEach((b) => b.addEventListener("click", () => { rund
 $$("#rt-retning button").forEach((x) => x.classList.toggle("valgt", x === b)); }));
 $("#profilvalg").value = profil;
 $("#profilvalg").addEventListener("change", () => { profil = $("#profilvalg").value; localStorage.setItem("ruter_profil", profil); });
+$("#ul-vis").addEventListener("change", (e) => { visUnderlag = e.target.checked; localStorage.setItem("ruter_underlag", visUnderlag ? "ja" : "nei"); tegnRute(); });
 $("#mer").addEventListener("click", () => { settArk(false); $("#mer-valg").classList.toggle("skjult"); });
 $("#lag-rundtur").addEventListener("click", () => iKo(() => lagRundtur(false)));
 $("#ny-variant").addEventListener("click", () => iKo(() => lagRundtur(true)));
