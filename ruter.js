@@ -72,6 +72,9 @@ const iKo = (fn) => (ko = ko.then(fn).catch((e) => { console.error(e); toast(e.m
 let ventTeller = 0;
 function vent(paa) { ventTeller += paa ? 1 : -1; $("#vent").classList.toggle("skjult", ventTeller <= 0); }
 const brouter = (a, b, p) => brouterVia([a, b], p);
+// «Terreng»: fjellstiprofilen der veier og fast dekke koster mer, så ruten velger sti der den kan
+// og bruker vei bare som transport mellom stiene.
+const PROFILER = { terreng: "profile=hiking-mountain&profile:path_preference=20" };
 async function brouterVia(punkter, p) {
   const n = (x) => `${x[1].toFixed(6)},${x[0].toFixed(6)}`;
   const lonlats = punkter.map(n).join("|");
@@ -81,7 +84,7 @@ async function brouterVia(punkter, p) {
   try {
     let r, tekst;
     for (let forsok = 0; ; forsok++) { // den gratis rutetjenesten ber oss vente når den har mye å gjøre
-      r = await fetch(`${BROUTER}?lonlats=${lonlats}&profile=${p}&alternativeidx=0&format=geojson`, { signal: AbortSignal.timeout(25000) });
+      r = await fetch(`${BROUTER}?lonlats=${lonlats}&${PROFILER[p] || `profile=${p}`}&alternativeidx=0&format=geojson`, { signal: AbortSignal.timeout(25000) });
       tekst = await r.text();
       if (r.ok || forsok >= 3 || !/retry later|watchdog|overload|busy/i.test(tekst)) break;
       await new Promise((ok) => setTimeout(ok, 1200 * (forsok + 1)));
@@ -248,13 +251,25 @@ function stigning(h, terskel = 3) {
   return { opp, ned };
 }
 const BAKKER = { lite: { maal: 10, vekt: 0.8 }, middels: { maal: 25, vekt: 0.5 }, mye: { maal: 1e9, vekt: 0 } };
-function poeng(k, maal) {
+// Tillatt avvik i lengde: 5 % opp til 13 km, 10 % over
+const toleranse = (maal) => (maal <= 13000 ? 0.05 : 0.1);
+function terrengAndel(coords) { // andel sti (grus teller halvt)
+  let sti = 0, tot = 0;
+  for (let i = 1; i < coords.length; i++) { const s = avstand(coords[i - 1], coords[i]); tot += s; sti += coords[i][3] === "s" ? s : coords[i][3] === "g" ? s / 2 : 0; }
+  return tot ? sti / tot : 0;
+}
+function kvalitet(k) { // lavere er bedre; lengden vurderes for seg
   const b = BAKKER[rundtur.bakker] || BAKKER.middels;
   const perKm = k.opp / (k.lengde / 1000);
-  let p = Math.abs(k.lengde - maal) / maal + 2.5 * k.dobbel + (k.lengde < 0.7 * maal ? 1 : 0) + (k.ferje ? 5 : 0) + (k.hopp > 300 ? 2 : 0);
+  let p = 2.5 * k.dobbel + (k.ferje ? 5 : 0) + (k.hopp > 300 ? 2 : 0);
   if (rundtur.bakker === "mye") p += 0.4 * Math.max(0, (30 - perKm) / 30);
   else p += b.vekt * Math.min(2, Math.max(0, (perKm - b.maal) / b.maal));
+  if (k.p === "terreng") p += 1.5 * (1 - k.terreng);
   return p;
+}
+function poeng(k, maal) {
+  const avvik = Math.abs(k.lengde - maal) / maal, tol = toleranse(maal);
+  return kvalitet(k) + (avvik <= tol ? avvik : 3 + 10 * (avvik - tol));
 }
 let rundturForsok = 0;
 async function lagRundtur(nyVariant) {
@@ -262,7 +277,8 @@ async function lagRundtur(nyVariant) {
   if (!start) { toast("Trykk i kartet der du vil starte, eller bruk ◎."); return; }
   const maal = Math.max(1, parseFloat(String($("#rt-km").value).replace(",", ".")) || 10) * 1000;
   const p0 = profil === "rett" ? "hiking-mountain" : profil;
-  const profilFor = (i) => (rundtur.bakker === "lite" && i % 2 ? "trekking" : p0);
+  const profilFor = (i) => (rundtur.bakker === "lite" && p0 !== "terreng" && i % 2 ? "trekking" : p0);
+  const tol = toleranse(maal), avvik = (k) => Math.abs(k.lengde - maal) / maal;
   rundturForsok = nyVariant ? rundturForsok + 1 : 0;
   const forskyv = nyVariant ? Math.random() * 360 : 0;
   const retninger = rundtur.retning >= 0
@@ -277,7 +293,7 @@ async function lagRundtur(nyVariant) {
       const coords = fjernBlindveier(ra);
       const lengde = lengdeAv(coords);
       let hopp = 0; for (let i = 1; i < coords.length; i++) hopp = Math.max(hopp, avstand(coords[i - 1], coords[i]));
-      return { retning, r, form, p, coords, lengde, hopp, ferje: ra.ferje, dobbel: dobbeltAndel(coords), opp: stigning(coords.map((x) => x[2])).opp, brouterOpp: ra.brouterOpp, poeng: 0 };
+      return { retning, r, form, p, coords, lengde, hopp, ferje: ra.ferje, dobbel: dobbeltAndel(coords), terreng: terrengAndel(coords), opp: stigning(coords.map((x) => x[2])).opp, brouterOpp: ra.brouterOpp, poeng: 0 };
     } catch (e) { (window.rundturFeil ||= []).push(String(e.message || e).slice(0, 80)); return null; }
   };
   const r0 = maal / (2 * Math.PI) / 1.35;
@@ -292,17 +308,33 @@ async function lagRundtur(nyVariant) {
   };
   try {
     await kjor(retninger.map((ret, i) => () => prov(ret, r0, i % 2 ? 4 : 3, profilFor(i))));
-    // Juster størrelsen på de to beste så lengden treffer
-    const beste = [...kandidater].sort((a, b) => a.poeng - b.poeng).slice(0, 2);
-    await kjor(beste.map((k) => () => prov(k.retning, k.r * Math.min(1.7, Math.max(0.6, maal / k.lengde)), k.form, k.p)));
-    for (let n = 0; n < 2; n++) { // finjuster lengden på den beste
-      const k = [...kandidater].sort((a, b) => a.poeng - b.poeng)[0];
-      if (!k || Math.abs(k.lengde - maal) / maal <= 0.05) break;
-      await kjor([() => prov(k.retning, k.r * Math.min(1.5, Math.max(0.7, maal / k.lengde)), k.form, k.p)]);
+    // Skaler de tre beste formene til lengden treffer innenfor toleransen.
+    // Ny radius regnes ut fra de to siste forsøkene (sekantmetoden), siden lengden ikke vokser helt lineært.
+    const nyRadius = (hist) => {
+      const [a, b] = hist.slice(-2);
+      let r = b && Math.abs(b.L - a.L) > 50 ? a.r + ((maal - a.L) * (b.r - a.r)) / (b.L - a.L) : (b || a).r * (maal / (b || a).L);
+      const sist = (b || a).r;
+      return Math.min(sist * 1.8, Math.max(sist * 0.55, r));
+    };
+    const kjeder = [...kandidater].sort((a, b) => kvalitet(a) - kvalitet(b)).slice(0, 3)
+      .map((k) => ({ k, hist: [{ r: k.r, L: k.lengde }], treff: avvik(k) <= tol }));
+    for (let runde = 0; runde < 4; runde++) {
+      const aktive = kjeder.filter((kj) => !kj.treff);
+      if (!aktive.length || kjeder.filter((kj) => kj.treff).length >= 2) break;
+      await kjor(aktive.map((kj) => async () => {
+        const ny = await prov(kj.k.retning, nyRadius(kj.hist), kj.k.form, kj.k.p);
+        if (ny) { kj.hist.push({ r: ny.r, L: ny.lengde }); if (avvik(ny) < avvik(kj.k) || (avvik(ny) <= tol && kvalitet(ny) < kvalitet(kj.k))) kj.k = ny; kj.treff = avvik(kj.k) <= tol; }
+        return ny;
+      }));
+    }
+    // Fortsatt ingen som treffer: prøv litt andre vinkler rundt den beste
+    if (!kandidater.some((k) => avvik(k) <= tol)) {
+      const kj = kjeder.sort((a, b) => avvik(a.k) - avvik(b.k))[0];
+      if (kj) await kjor([-20, 20, -40, 40].map((dv) => () => prov(kj.k.retning + dv, nyRadius(kj.hist), kj.k.form === 3 ? 4 : 3, kj.k.p)));
     }
   } finally { $("#vent").textContent = "Finner veien …"; }
   const best = kandidater.sort((a, b) => a.poeng - b.poeng)[0];
-  window.sisteRundtur = best && { km: best.lengde / 1000, dobbel: best.dobbel, kandidater: kandidater.length, opp: best.opp, brouterOpp: best.brouterOpp, opp5: stigning(best.coords.map((x) => x[2]), 5).opp, profil: best.p, hopp: Math.round(best.hopp), ferje: best.ferje, feil: window.rundturFeil || [] };
+  window.sisteRundtur = best && { km: best.lengde / 1000, dobbel: best.dobbel, kandidater: kandidater.length, opp: best.opp, brouterOpp: best.brouterOpp, opp5: stigning(best.coords.map((x) => x[2]), 5).opp, profil: best.p, terreng: best.terreng, avvik: avvik(best), tol, hopp: Math.round(best.hopp), ferje: best.ferje, feil: window.rundturFeil || [] };
   if (!best) { toast("Klarte ikke å lage en rundtur her. Prøv et annet startpunkt eller en annen retning."); return; }
   // Del ruten i fire biter med dragbare punkter
   const c = best.coords, d = [0];
@@ -317,7 +349,7 @@ async function lagRundtur(nyVariant) {
   settArk(true);
   passInn(c.map((x) => [x[0], x[1]]));
   if (best.dobbel > 0.15) toast(`Beste runde her har ${Math.round(best.dobbel * 100)} % på samme vei. Prøv «Ny variant» eller en annen retning.`, 5000);
-  else if (Math.abs(best.lengde - maal) / maal > 0.07) toast(`Beste runde her ble ${komma(best.lengde / 1000)} km (du ba om ${komma(maal / 1000)}). Trykk «Ny variant» for flere forslag, eller dra i et punkt.`, 5000);
+  else if (avvik(best) > tol) toast(`Beste runde her ble ${komma(best.lengde / 1000)} km (du ba om ${komma(maal / 1000)}). Trykk «Ny variant» for flere forslag, eller dra i et punkt.`, 5000);
 }
 function lengdeAv(coords) { let m = 0; for (let i = 1; i < coords.length; i++) m += avstand(coords[i - 1], coords[i]); return m; }
 function oppdaterRundturStart() {
