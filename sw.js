@@ -1,5 +1,5 @@
 // Holder selve siden tilgjengelig uten nett; planen hentes alltid fersk fra GitHub.
-const CACHE = "lopeapp-v2";
+const CACHE = "lopeapp-v3";
 const FILER = ["./", "index.html", "manifest.json", "ikon.svg", "ikon-192.png"];
 self.addEventListener("install", (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILER))); self.skipWaiting(); });
 self.addEventListener("activate", (e) => { e.waitUntil(caches.keys().then((k) => Promise.all(k.filter((x) => x !== CACHE).map((x) => caches.delete(x))))); self.clients.claim(); });
