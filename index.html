@@ -29,6 +29,9 @@ button { font:inherit; font-weight:600; border:1px solid #d3d6dc; background:var
 button.hoved { background:var(--hoved); border-color:var(--hoved); color:#fff; }
 button.fare { color:var(--fare); }
 button.ikon { border:none; background:none; padding:6px 10px; font-size:21px; line-height:1; }
+#oppdater.jobber { animation:snurr 1s linear infinite; pointer-events:none; color:var(--hoved); }
+@keyframes snurr { to { transform:rotate(360deg); } }
+.status-linje { position:sticky; top:calc(52px + env(safe-area-inset-top)); z-index:4; background:var(--lop); color:var(--hoved-mork); font-size:13px; font-weight:600; text-align:center; padding:7px 12px; }
 input, textarea, select { font:inherit; width:100%; padding:10px 12px; border:1px solid var(--linje); border-radius:10px; background:#fff; color:var(--tekst); }
 label { display:block; font-size:13px; color:var(--dempet); margin:12px 0 4px; }
 h2.seksjon { font-size:13px; text-transform:uppercase; letter-spacing:.07em; color:var(--dempet); margin:22px 2px 8px; font-weight:700; }
@@ -1272,10 +1275,62 @@ $("#lagre-token").addEventListener("click", () => {
 });
 $("#meny").addEventListener("click", () => {
   const lukk = ark(el("h2", {}, "Innstillinger"), el("div", { class:"dempet" }, `Koblet til ${oppsett.repo}.`),
-    el("p", { class:"dempet" }, "Turene kommer fra Strava og søvn/puls fra Garmin, via GitHub-jobben noen ganger om dagen. Endringer i planen sendes til klokken av seg selv."),
+    el("p", { class:"dempet" }, "Turene kommer fra Strava og søvn/puls fra Garmin, via GitHub-jobben noen ganger om dagen. ⟳ henter med en gang. Endringer i planen sendes til klokken av seg selv."),
+    localStorage.getItem("lopeapp_mangler_actions") ? el("p", { class:"dempet" }, "For at ⟳ skal hente fra Strava med en gang: åpn nøkkelen på ",
+      el("a", { href:"https://github.com/settings/personal-access-tokens", target:"_blank", rel:"noopener" }, "github.com/settings/personal-access-tokens"),
+      ", velg den, og sett Actions til Read and write under Repository permissions. Lagre, og trykk ⟳ igjen.") : null,
     el("div", { class:"knapper" }, el("button", { onclick: () => { lukk(); localStorage.removeItem("lopeapp_token"); visOppsett(); } }, "Bytt nøkkel"), el("button", { onclick: () => lukk() }, "Lukk")));
 });
-$("#oppdater").addEventListener("click", () => start(true));
+// Oppdater: ber GitHub-jobben hente nye turer fra Strava og helsedata fra Garmin med en gang, venter til den er ferdig,
+// og laster så alt på nytt. Har nøkkelen ikke tilgang til å starte jobben, lastes bare det jobben sist hentet.
+const JOBB = "send-okter.yml";
+function statusLinje(tekst) {
+  let e = $(".status-linje");
+  if (!tekst) { if (e) e.remove(); return; }
+  if (!e) { e = el("div", { class:"status-linje" }); $("header").after(e); }
+  e.textContent = tekst;
+}
+async function startJobbOgVent() {
+  const fra = Date.now() - 5000;
+  try {
+    await gh(`/repos/${oppsett.repo}/actions/workflows/${JOBB}/dispatches`, { method:"POST", body: JSON.stringify({ ref:"main" }) });
+  } catch (e) {
+    if (e.status === 403 || e.status === 404 || e.status === 401) return "ingen-tilgang";
+    throw e;
+  }
+  const slutt = Date.now() + 4 * 60000;
+  while (Date.now() < slutt) {
+    await new Promise((r) => setTimeout(r, 5000));
+    const svar = await gh(`/repos/${oppsett.repo}/actions/workflows/${JOBB}/runs?event=workflow_dispatch&per_page=3`).catch(() => null);
+    const kjoring = svar && svar.workflow_runs.find((k) => new Date(k.created_at).getTime() >= fra);
+    if (kjoring) statusLinje(kjoring.status === "queued" ? "Venter på GitHub …" : "Henter fra Strava og Garmin …");
+    if (kjoring && kjoring.status === "completed") return kjoring.conclusion === "success" ? "ok" : "feilet";
+  }
+  return "tidsavbrudd";
+}
+async function oppdaterAlt() {
+  const knapp = $("#oppdater");
+  if (knapp.classList.contains("jobber")) return;
+  knapp.classList.add("jobber");
+  const forTurer = new Set(data.turer.map((t) => t.id));
+  statusLinje("Starter henting …");
+  let utfall;
+  try { utfall = await startJobbOgVent(); } catch (e) { utfall = "feilet"; }
+  statusLinje("Laster inn …");
+  data.detaljer = {};
+  await start(true);
+  statusLinje(null);
+  knapp.classList.remove("jobber");
+  const nye = data.turer.filter((t) => !forTurer.has(t.id)).length;
+  if (utfall === "ok") toast(nye ? `${nye} ny${nye > 1 ? "e" : ""} tur${nye > 1 ? "er" : ""} fra Strava` : "Alt er oppdatert. Ingen nye turer i Strava.");
+  else if (utfall === "ingen-tilgang") {
+    toast("Lastet det GitHub-jobben sist hentet. For å hente fra Strava med en gang må nøkkelen ha Actions: Read and write (se ⚙).", 7000);
+    localStorage.setItem("lopeapp_mangler_actions", "1");
+  } else if (utfall === "tidsavbrudd") toast("GitHub brukte lang tid. Prøv ⟳ igjen om et par minutter.", 6000);
+  else toast("GitHub-jobben feilet, så bare det som var hentet fra før er lastet.", 6000);
+  if (utfall === "ok") localStorage.removeItem("lopeapp_mangler_actions");
+}
+$("#oppdater").addEventListener("click", oppdaterAlt);
 $("#forrige").addEventListener("click", () => { tilstand.visUke = leggTil(tilstand.visUke, -7); tegnPlan(); });
 $("#neste").addEventListener("click", () => { tilstand.visUke = leggTil(tilstand.visUke, 7); tegnPlan(); });
 $("#ny").addEventListener("click", () => nyOkt());
