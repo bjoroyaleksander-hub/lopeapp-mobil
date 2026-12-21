@@ -365,22 +365,44 @@ function passInn(punkter) { // zoomer til ruten, med plass til arket nederst
   kart.fitBounds(L.latLngBounds(punkter), { paddingTopLeft: [30, 70], paddingBottomRight: [30, Math.min(ark, innerHeight * 0.6) + 20] });
 }
 const LAG = {
-  topo: { navn: "Topografisk (Kartverket)", url: "https://cache.kartverket.no/v1/wmts/1.0.0/topo/default/webmercator/{z}/{y}/{x}.png", attr: "© Kartverket", maks: 18 },
-  graa: { navn: "Gråtone (Kartverket)", url: "https://cache.kartverket.no/v1/wmts/1.0.0/topograatone/default/webmercator/{z}/{y}/{x}.png", attr: "© Kartverket", maks: 18 },
+  topo: { navn: "Topografisk (Kartverket + Europa)", url: "https://cache.kartverket.no/v1/wmts/1.0.0/topo/default/webmercator/{z}/{y}/{x}.png", attr: "© Kartverket", maks: 18, europa: true },
+  graa: { navn: "Gråtone (Kartverket + Europa)", url: "https://cache.kartverket.no/v1/wmts/1.0.0/topograatone/default/webmercator/{z}/{y}/{x}.png", attr: "© Kartverket", maks: 18, europa: true },
+  otm: { navn: "Topografisk (OpenTopoMap)", url: "https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png", attr: "© OpenTopoMap (CC-BY-SA), © OpenStreetMap-bidragsytere", maks: 17 },
   osm: { navn: "OpenStreetMap", url: "https://tile.openstreetmap.org/{z}/{x}/{y}.png", attr: "© OpenStreetMap-bidragsytere", maks: 19 },
   foto: { navn: "Flyfoto (Esri)", url: "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", attr: "© Esri, Maxar, Earthstar Geographics", maks: 19 },
 };
 const lagret = JSON.parse(localStorage.getItem("ruter_kart") || "null");
 const kart = L.map("kart", { zoomControl: false, attributionControl: true }).setView(lagret ? lagret.c : BERGEN, lagret ? lagret.z : 13);
-let bakgrunn = null;
+let bakgrunn = null, underlag = null;
+// Kartverket dekker bare Norge (gjennomsiktig utenfor). Utenfor Norge legges OpenTopoMap under, så kartet
+// er helt for hele Europa. Grovt omriss av fastlands-Norge, godt innenfor riksgrensene (nær grensen lastes begge):
+const NORGE = [[58.9,10.95], [59.8,11.4], [61.0,12.15], [62.2,11.75], [63.5,11.55], [64.5,13.35], [65.5,13.95], [66.5,14.95], [67.5,15.85], [68.4,17.55], [68.7,19.75], [69.3,21.1], [69.6,21.4], [69.2,22.5], [69.0,24.0], [69.35,25.6], [69.95,25.9], [70.2,27.0], [70.35,28.3], [70.05,29.2], [69.9,30.9], [70.6,31.6], [71.4,28.0], [71.3,24.0], [70.6,18.0], [69.5,14.5], [68.0,11.8], [66.0,11.3], [64.5,9.3], [63.0,6.3], [62.0,4.2], [60.5,3.9], [59.0,4.7], [57.75,6.8], [57.85,8.5], [58.7,10.6]];
+function iNorge([lat, lng]) {
+  let inne = false;
+  for (let i = 0, j = NORGE.length - 1; i < NORGE.length; j = i++) {
+    const [ai, bi] = NORGE[i], [aj, bj] = NORGE[j];
+    if ((bi > lng) !== (bj > lng) && lat < ((aj - ai) * (lng - bi)) / (bj - bi) + ai) inne = !inne;
+  }
+  return inne;
+}
+function oppdaterUnderlagKart() {
+  const l = LAG[localStorage.getItem("ruter_lag")] || LAG.topo;
+  const b = kart.getBounds(), c = kart.getCenter();
+  const utenfor = l.europa && [b.getNorthWest(), b.getNorthEast(), b.getSouthWest(), b.getSouthEast(), c].some((p) => !iNorge([p.lat, p.lng]));
+  if (utenfor && !underlag) underlag = L.tileLayer(LAG.otm.url, { attribution: LAG.otm.attr, maxZoom: 18, maxNativeZoom: 17, pane: "tilePane", zIndex: 0 }).addTo(kart);
+  else if (!utenfor && underlag) { underlag.remove(); underlag = null; }
+}
 function velgLag(k) {
   const l = LAG[k] || LAG.topo;
   bakgrunn?.remove();
-  bakgrunn = L.tileLayer(l.url, { attribution: `${l.attr} · ruting BRouter/OpenStreetMap`, maxZoom: l.maks }).addTo(kart);
+  bakgrunn = L.tileLayer(l.url, { attribution: `${l.attr} · ruting BRouter/OpenStreetMap`, maxZoom: l.europa ? 18 : l.maks, maxNativeZoom: l.maks, zIndex: 1 }).addTo(kart);
   localStorage.setItem("ruter_lag", k);
+  if (typeof kart !== "undefined" && kart.getBounds) oppdaterUnderlagKart();
   $("#lagmeny").replaceChildren(...Object.entries(LAG).map(([kk, v]) => el("button", { class: kk === k ? "valgt" : "", onclick: () => { velgLag(kk); $("#lagmeny").classList.add("skjult"); } }, v.navn)));
 }
 velgLag(localStorage.getItem("ruter_lag") || "topo");
+oppdaterUnderlagKart();
+kart.on("moveend", oppdaterUnderlagKart);
 kart.on("moveend", () => localStorage.setItem("ruter_kart", JSON.stringify({ c: [kart.getCenter().lat, kart.getCenter().lng], z: kart.getZoom() })));
 
 const sporRenderer = L.canvas({ tolerance: 6 });
@@ -758,7 +780,7 @@ $("#sok").addEventListener("input", () => {
   sokTimer = setTimeout(async () => {
     try {
       const c = kart.getCenter();
-      const r = await fetch(`https://nominatim.openstreetmap.org/search?format=jsonv2&limit=6&countrycodes=no&accept-language=no&q=${encodeURIComponent(q)}&viewbox=${c.lng - 1},${c.lat + 0.6},${c.lng + 1},${c.lat - 0.6}`);
+      const r = await fetch(`https://nominatim.openstreetmap.org/search?format=jsonv2&limit=6&accept-language=no&q=${encodeURIComponent(q)}&viewbox=${c.lng - 1},${c.lat + 0.6},${c.lng + 1},${c.lat - 0.6}`);
       const treff = await r.json();
       const ul = $("#treff");
       ul.replaceChildren(...(treff.length ? treff.map((t) => el("li", { onclick: () => { kart.setView([+t.lat, +t.lon], 15); ul.classList.add("skjult"); $("#sok").blur(); } },
